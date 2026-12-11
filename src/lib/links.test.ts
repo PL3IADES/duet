@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findLink, parseLink } from "./links.ts";
+import { findLink, parseLink, trailingUrlParam } from "./links.ts";
 
 test("parses Spotify track links", () => {
   assert.deepEqual(parseLink("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=abc"), {
@@ -36,4 +36,17 @@ test("finds a song link inside shared text", () => {
   assert.equal(findLink("try https://spotify.link/AbC123 now"), "https://spotify.link/AbC123");
   assert.equal(findLink("see https://example.com/track/1 instead"), null);
   assert.equal(findLink(""), null);
+});
+
+test("reads a raw, unencoded url= as the last parameter", () => {
+  assert.equal(
+    trailingUrlParam("?to=spotify&url=https://music.apple.com/us/album/x/1?i=2&l=en"),
+    "https://music.apple.com/us/album/x/1?i=2&l=en",
+  );
+  assert.equal(
+    trailingUrlParam("?url=https%3A%2F%2Fopen.spotify.com%2Ftrack%2Fabc&to=apple"),
+    "https://open.spotify.com/track/abc",
+  );
+  assert.equal(trailingUrlParam("?to=spotify"), null);
+  assert.equal(trailingUrlParam("?url="), null);
 });

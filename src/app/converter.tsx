@@ -1,43 +1,13 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { useState } from "react";
 import { findLink } from "@/lib/links";
 import type { ResolvedSong } from "@/lib/resolve";
+import { other, saveDirection, SERVICES, useBrowserValue, useDirection, type Service } from "./device";
 
-type Service = "spotify" | "apple";
-
-const SERVICES: Record<Service, { name: string; placeholder: string }> = {
-  spotify: { name: "Spotify", placeholder: "https://open.spotify.com/track/…" },
-  apple: { name: "Apple Music", placeholder: "https://music.apple.com/us/album/…?i=…" },
-};
-
-const other = (s: Service): Service => (s === "spotify" ? "apple" : "spotify");
 const urlFor = (song: ResolvedSong, s: Service) =>
   s === "spotify" ? song.spotifyUrl : song.appleMusicUrl;
-
-// Each device remembers its own direction: your phone and theirs can differ.
-const STORAGE_KEY = "duet:from";
-const listeners = new Set<() => void>();
-
-function subscribe(onChange: () => void) {
-  listeners.add(onChange);
-  window.addEventListener("storage", onChange);
-  return () => {
-    listeners.delete(onChange);
-    window.removeEventListener("storage", onChange);
-  };
-}
-
-const noopSubscribe = () => () => {};
-
-function readDirection(): Service {
-  return localStorage.getItem(STORAGE_KEY) === "apple" ? "apple" : "spotify";
-}
-
-function saveDirection(next: Service) {
-  localStorage.setItem(STORAGE_KEY, next);
-  listeners.forEach((l) => l());
-}
 
 interface ConverterProps {
   /** A link that arrived from the share menu or a Shortcut, already converted on the server. */
@@ -47,7 +17,7 @@ interface ConverterProps {
 }
 
 export function Converter({ initialUrl = "", initialSong = null, initialError = null }: ConverterProps) {
-  const from = useSyncExternalStore(subscribe, readDirection, () => "spotify" as Service);
+  const from = useDirection();
   const [url, setUrl] = useState(initialUrl);
   const [song, setSong] = useState<ResolvedSong | null>(initialSong);
   const [error, setError] = useState<string | null>(initialError);
@@ -55,11 +25,7 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   // false on the server, real answer on the device: no hydration mismatch.
-  const canShare = useSyncExternalStore(
-    noopSubscribe,
-    () => "share" in navigator,
-    () => false,
-  );
+  const canShare = useBrowserValue(() => "share" in navigator, false);
 
   // A result shows the direction of the link that was converted, which can
   // differ from this device's saved setting (e.g. a link opened from a Shortcut).
@@ -272,6 +238,12 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
           )}
         </section>
       )}
+
+      <footer className="mt-auto pt-8 text-center text-sm text-neutral-500">
+        <Link href="/iphone" className="underline underline-offset-4">
+          On iPhone? Send songs straight from the share sheet →
+        </Link>
+      </footer>
     </main>
   );
 }

@@ -1,3 +1,4 @@
+import { trailingUrlParam } from "@/lib/links";
 import { resolveSong, ResolveError } from "@/lib/resolve";
 
 /** JSON lookup used by the web page. Body: { "url": "<song link>" } */
@@ -21,13 +22,14 @@ export async function POST(request: Request) {
 
 /**
  * Plain-text lookup for Apple Shortcuts and scripts:
- *   GET /api/resolve?url=<song link>&to=spotify|apple
+ *   GET /api/resolve?to=spotify|apple&url=<song link>
+ * Put `url` last and it needn't be URL-encoded (Shortcuts insert it raw).
  * Responds with just the converted link, or an error sentence with a 4xx/5xx status.
  * Without `to`, it converts to whichever service the link didn't come from.
  */
 export async function GET(request: Request) {
-  const params = new URL(request.url).searchParams;
-  const url = params.get("url");
+  const { search, searchParams: params } = new URL(request.url);
+  const url = trailingUrlParam(search) ?? params.get("url");
   const to = params.get("to");
   const text = (body: string, status = 200) =>
     new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8" } });

@@ -51,3 +51,24 @@ export function findLink(text: string): string | null {
   }
   return null;
 }
+
+/**
+ * Read `url=` from a query string when it's the last parameter, without
+ * requiring it to be URL-encoded. Apple Shortcuts insert the shared link
+ * as-is, so `?to=spotify&url=https://music.apple.com/…?i=123&l=en` must keep
+ * the whole Apple link, including its own `&l=en`. Encoded values work too.
+ */
+export function trailingUrlParam(search: string): string | null {
+  const m = search.match(/[?&]url=([^]*)$/);
+  if (!m || !m[1]) return null;
+  const raw = m[1];
+  if (/^https?%3A/i.test(raw)) {
+    // Encoded: it ends at the next parameter, like a normal query string.
+    try {
+      return decodeURIComponent(raw.split("&")[0]);
+    } catch {
+      return null;
+    }
+  }
+  return raw;
+}
