@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
+import { findLink } from "@/lib/links";
 import type { ResolvedSong } from "@/lib/resolve";
 
 type Service = "spotify" | "apple";
@@ -70,19 +71,47 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
     setCopied(false);
   }
 
-  async function resolve(e: React.FormEvent) {
-    e.preventDefault();
+  function clearResult() {
     setError(null);
     setNotice(null);
     setSong(null);
     setCopied(false);
+  }
 
+  function resolve(e: React.FormEvent) {
+    e.preventDefault();
+    convert(url);
+  }
+
+  /** Clear the box, drop in the song link from the clipboard, and convert it. */
+  async function pasteFromClipboard() {
+    clearResult();
+    setUrl("");
+    let text: string;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      // Denied, or a browser without clipboard reading.
+      setError("Couldn't read your clipboard. Long-press the box and paste instead.");
+      return;
+    }
+    const link = findLink(text);
+    if (!link) {
+      setError("Your clipboard doesn't have a Spotify or Apple Music song link.");
+      return;
+    }
+    setUrl(link);
+    convert(link);
+  }
+
+  async function convert(link: string) {
+    clearResult();
     setLoading(true);
     try {
       const res = await fetch("/api/resolve", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url: link }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Something went wrong.");
@@ -149,15 +178,26 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
         <label htmlFor="song-url" className="sr-only">
           {SERVICES[from].name} song link
         </label>
-        <input
-          id="song-url"
-          type="url"
-          required
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder={SERVICES[from].placeholder}
-          className="flex-1 rounded-lg border border-neutral-300 bg-transparent px-4 py-3 outline-none focus:border-neutral-500 dark:border-neutral-700"
-        />
+        <div className="relative flex-1">
+          <input
+            id="song-url"
+            type="url"
+            required
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder={SERVICES[from].placeholder}
+            className="w-full rounded-lg border border-neutral-300 bg-transparent py-3 pl-4 pr-20 outline-none focus:border-neutral-500 dark:border-neutral-700"
+          />
+          <button
+            type="button"
+            onClick={pasteFromClipboard}
+            disabled={loading}
+            aria-label="Replace with the link on your clipboard and convert it"
+            className="absolute inset-y-1.5 right-1.5 rounded-md bg-neutral-100 px-3 text-sm font-medium hover:bg-neutral-200 disabled:opacity-50 dark:bg-neutral-800 dark:hover:bg-neutral-700"
+          >
+            Paste
+          </button>
+        </div>
         <button
           type="submit"
           disabled={loading}

@@ -10,6 +10,10 @@ Replace `https://YOUR-DUET.vercel.app` with your Duet address.
 Duet then opens full screen with its own icon. Each phone remembers its own
 direction (Spotify → Apple Music or the reverse).
 
+The quickest everyday flow: in your music app tap **Share → Copy Link**, open
+Duet, and tap **Paste**. Duet replaces whatever was in the box with the
+copied link and converts it straight away.
+
 ## 2. Android: share straight from Spotify or Apple Music
 
 Once Duet is installed (step 1), it appears in Android's share menu:
