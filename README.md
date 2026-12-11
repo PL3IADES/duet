@@ -1,36 +1,78 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Duet
 
-## Getting Started
+**Share songs and keep playlists in sync between Spotify and Apple Music.**
 
-First, run the development server:
+You use Spotify, they use Apple Music. Duet lets you send each other songs
+that open in your own app, and (soon) build shared playlists that show up as
+real playlists on both services and stay updated.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Duet is self-hosted: you run your own copy with your own Spotify and Apple
+developer credentials. It's built for a couple or a small group of friends,
+not as a public service.
+
+## Status
+
+Early. Here's what works and what's planned:
+
+- [x] **Song sharing:** paste a Spotify or Apple Music link and get the
+      matching link on the other service.
+- [ ] **Account linking:** sign in with Spotify (OAuth) and Apple Music (MusicKit JS).
+- [ ] **Shared playlists:** a playlist stored in Duet and mirrored to both services.
+- [ ] **Two-way sync:** songs added directly in Spotify or Apple Music flow back into Duet.
+- [ ] **Song inbox:** send a song with a note; it lands in a shared "from them" playlist.
+- [ ] **Installable PWA** for phones.
+
+## How it works
+
+```
+         ┌──────────── Duet ──────────────────────┐
+Spotify  │  Shared playlists stored in Duet's DB  │  Apple Music
+user ──► │  (track = ISRC + title + artist)       │ ◄── user
+         └───────────┬─────────────────┬──────────┘
+                     ▼                 ▼
+             Spotify Web API     Apple Music API
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- Duet's database is the **source of truth**. Each service gets a mirrored playlist.
+- Songs are matched across services by **ISRC** (a standard ID for each
+  recording, which both APIs expose), with title + artist search as a fallback.
+- Each service is a `MusicProvider` (see [`src/lib/providers/types.ts`](src/lib/providers/types.ts)),
+  so adding another service (YouTube Music, Tidal, Deezer) means writing one more provider.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Known limitations
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- **Apple Music's API can't remove or reorder tracks** in a playlist. When a
+  song is removed in Duet, the Apple Music copy needs to be rebuilt or edited by hand.
+- **Apple Music requires a paid Apple Developer Program membership** ($99/year)
+  for whoever hosts Duet. People who only listen don't need one.
+- **Spotify apps in development mode** only allow users you add to the app's
+  allowlist. That's fine for self-hosting.
 
-## Learn More
+## Running it locally
 
-To learn more about Next.js, take a look at the following resources:
+Requires Node.js 22.18+ (tests use Node's built-in TypeScript support) and a
+free [Spotify developer app](https://developer.spotify.com/dashboard). Song
+sharing only uses the app's client ID and secret, with no Spotify sign-in.
+Apple Music lookups use Apple's free iTunes Search API, so there's no Apple cost yet.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+git clone <this repo>
+cd duet
+npm install
+cp .env.example .env.local   # then add your Spotify client ID and secret
+npm run dev
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Open http://localhost:3000.
 
-## Deploy on Vercel
+## Contributing
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Good
+places to start are the unchecked items above and issues labeled
+`good first issue`.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## License
+
+[MIT](LICENSE)
+
+Duet isn't affiliated with Spotify or Apple.
