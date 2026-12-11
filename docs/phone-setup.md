@@ -60,7 +60,8 @@ then pick Messages or whoever you're sending to.
 
 - **Send as Apple Music link** (for Spotify listeners on iPhone): same steps,
   with `to=apple` in the URL and `music.apple.com` in the **If** check.
-- **Open in Duet** (to see the song first): after **URL Encode**, add **URL** →
+- **Open in Duet** (to see the song first): add **URL Encode** on
+  **Shortcut Input**, then **URL** →
   `https://YOUR-DUET.vercel.app/?url=[URL Encoded Text]`, then **Open URLs**.
 
 ## For script writers
