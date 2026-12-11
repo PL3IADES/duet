@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseLink } from "./links.ts";
+import { findLink, parseLink } from "./links.ts";
 
 test("parses Spotify track links", () => {
   assert.deepEqual(parseLink("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=abc"), {
@@ -26,4 +26,14 @@ test("rejects other links", () => {
   assert.equal(parseLink("http://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"), null);
   assert.equal(parseLink("https://evil.example.com/track/123"), null);
   assert.equal(parseLink("not a url"), null);
+});
+
+test("finds a song link inside shared text", () => {
+  assert.equal(
+    findLink("Listen to this! https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=x via Spotify"),
+    "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=x",
+  );
+  assert.equal(findLink("try https://spotify.link/AbC123 now"), "https://spotify.link/AbC123");
+  assert.equal(findLink("see https://example.com/track/1 instead"), null);
+  assert.equal(findLink(""), null);
 });

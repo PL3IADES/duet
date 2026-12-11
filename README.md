@@ -15,12 +15,13 @@ not as a public service.
 Early. Here's what works and what's planned:
 
 - [x] **Song sharing:** paste a Spotify or Apple Music link and get the
-      matching link on the other service.
+      matching link on the other service, in either direction.
+- [x] **Phone app:** add Duet to your home screen. On Android it appears in the
+      share menu; on iPhone a Shortcut does the same. See [docs/phone-setup.md](docs/phone-setup.md).
 - [ ] **Account linking:** sign in with Spotify (OAuth) and Apple Music (MusicKit JS).
 - [ ] **Shared playlists:** a playlist stored in Duet and mirrored to both services.
 - [ ] **Two-way sync:** songs added directly in Spotify or Apple Music flow back into Duet.
 - [ ] **Song inbox:** send a song with a note; it lands in a shared "from them" playlist.
-- [ ] **Installable PWA** for phones.
 
 ## How it works
 
@@ -64,6 +65,13 @@ npm run dev
 ```
 
 Open http://localhost:3000.
+
+## Deploying
+
+Duet runs anywhere Next.js does. The quickest option is [Vercel](https://vercel.com)'s
+free plan: import your fork, add `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`
+as environment variables, and deploy. Then follow
+[docs/phone-setup.md](docs/phone-setup.md) to put it on your phones.
 
 ## Contributing
 

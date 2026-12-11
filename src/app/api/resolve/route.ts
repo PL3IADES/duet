@@ -1,5 +1,6 @@
 import { resolveSong, ResolveError } from "@/lib/resolve";
 
+/** JSON lookup used by the web page. Body: { "url": "<song link>" } */
 export async function POST(request: Request) {
   let url: unknown;
   try {
@@ -14,10 +15,41 @@ export async function POST(request: Request) {
   try {
     return Response.json(await resolveSong(url.trim()));
   } catch (err) {
-    if (err instanceof ResolveError) {
-      return Response.json({ error: err.message }, { status: err.status });
-    }
-    console.error(err);
-    return Response.json({ error: "Something went wrong." }, { status: 500 });
+    return errorResponse(err, (message, status) => Response.json({ error: message }, { status }));
   }
+}
+
+/**
+ * Plain-text lookup for Apple Shortcuts and scripts:
+ *   GET /api/resolve?url=<song link>&to=spotify|apple
+ * Responds with just the converted link, or an error sentence with a 4xx/5xx status.
+ * Without `to`, it converts to whichever service the link didn't come from.
+ */
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const url = params.get("url");
+  const to = params.get("to");
+  const text = (body: string, status = 200) =>
+    new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
+
+  if (!url) return text("Missing ?url=<song link>.", 400);
+  if (to && to !== "spotify" && to !== "apple") return text("`to` must be spotify or apple.", 400);
+
+  try {
+    const song = await resolveSong(url);
+    const target = to ?? (song.source === "spotify" ? "apple" : "spotify");
+    const link = target === "spotify" ? song.spotifyUrl : song.appleMusicUrl;
+    if (!link) {
+      return text(`Couldn't find "${song.title}" on ${target === "spotify" ? "Spotify" : "Apple Music"}.`, 404);
+    }
+    return text(link);
+  } catch (err) {
+    return errorResponse(err, text);
+  }
+}
+
+function errorResponse(err: unknown, respond: (message: string, status: number) => Response) {
+  if (err instanceof ResolveError) return respond(err.message, err.status);
+  console.error(err);
+  return respond("Something went wrong.", 500);
 }

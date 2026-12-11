@@ -30,3 +30,24 @@ export function parseLink(input: string): ParsedLink | null {
 
   return null;
 }
+
+/** Spotify's app often shares short links (https://spotify.link/…) instead of track links. */
+export function isSpotifyShortLink(input: string): boolean {
+  try {
+    const url = new URL(input.trim());
+    return url.protocol === "https:" && url.hostname === "spotify.link" && url.pathname.length > 1;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Find the first song link inside shared text, e.g. Android's share menu sends
+ * "Check out this song on Spotify! https://open.spotify.com/track/…".
+ */
+export function findLink(text: string): string | null {
+  for (const candidate of text.match(/https:\/\/[^\s<>"']+/g) ?? []) {
+    if (parseLink(candidate) || isSpotifyShortLink(candidate)) return candidate;
+  }
+  return null;
+}

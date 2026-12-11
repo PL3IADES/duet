@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Full-bleed square so it works as a maskable icon; the mark stays in the center safe zone. -->
+  <rect width="512" height="512" fill="#111111"/>
+  <g fill="none" stroke-width="34">
+    <circle cx="206" cy="256" r="96" stroke="#34d399"/>
+    <circle cx="306" cy="256" r="96" stroke="#fb7185" style="mix-blend-mode:screen"/>
+  </g>
+</svg>
