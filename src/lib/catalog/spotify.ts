@@ -26,8 +26,9 @@ let cachedToken: { value: string; expiresAt: number } | null = null;
 async function appToken(): Promise<string> {
   if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
 
-  const id = process.env.SPOTIFY_CLIENT_ID;
-  const secret = process.env.SPOTIFY_CLIENT_SECRET;
+  // Trim: a stray space pasted into a hosting dashboard breaks auth.
+  const id = process.env.SPOTIFY_CLIENT_ID?.trim();
+  const secret = process.env.SPOTIFY_CLIENT_SECRET?.trim();
   if (!id || !secret) throw new SpotifyNotConfiguredError();
 
   const res = await fetch("https://accounts.spotify.com/api/token", {
@@ -39,7 +40,10 @@ async function appToken(): Promise<string> {
     body: "grant_type=client_credentials",
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(`Spotify token request failed: ${res.status}`);
+  if (!res.ok) {
+    // Spotify's error body ("invalid_client", etc.) never includes the secret.
+    throw new Error(`Spotify token request failed: ${res.status} ${await res.text()}`);
+  }
   const data = (await res.json()) as { access_token: string; expires_in: number };
   cachedToken = { value: data.access_token, expiresAt: Date.now() + data.expires_in * 1000 };
   return cachedToken.value;
