@@ -2,16 +2,25 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { other, SERVICES, useBrowserValue, useDirection, type Service } from "../device";
+import { availableServices, other, SERVICES, useBrowserValue, useDirection, type Service } from "../device";
 
 export type InstallLinks = Partial<Record<Service, string>>;
 
-export function ShortcutGuide({ installLinks }: { installLinks: InstallLinks }) {
-  const from = useDirection();
+export function ShortcutGuide({
+  installLinks,
+  youtubeEnabled = false,
+}: {
+  installLinks: InstallLinks;
+  youtubeEnabled?: boolean;
+}) {
+  const services = availableServices(youtubeEnabled);
+  const direction = useDirection(youtubeEnabled);
   const [choice, setChoice] = useState<Service | null>(null);
-  // Default to the opposite of this phone's direction: an Apple Music
-  // listener converting to Spotify gets "Send as Spotify link".
-  const to = choice ?? other(from);
+  // Default to this phone's saved direction: an Apple Music listener
+  // converting to Spotify gets "Send as Spotify link".
+  const to = choice ?? direction.to;
+  // The app this phone shares songs from.
+  const sourceApp = direction.from !== to ? direction.from : other(to);
   const target = SERVICES[to];
   const shortcutName = `Send as ${target.name} link`;
 
@@ -44,9 +53,9 @@ export function ShortcutGuide({ installLinks }: { installLinks: InstallLinks }) 
         <div
           role="radiogroup"
           aria-label="Send links as"
-          className="grid grid-cols-2 gap-1 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-900"
+          className={`grid ${services.length > 2 ? "grid-cols-3" : "grid-cols-2"} gap-1 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-900`}
         >
-          {(["spotify", "apple"] as const).map((s) => (
+          {services.map((s) => (
             <button
               key={s}
               role="radio"
@@ -172,7 +181,7 @@ export function ShortcutGuide({ installLinks }: { installLinks: InstallLinks }) 
         <Step n={5} title="Try it" last>
           <ol className="flex list-decimal flex-col gap-1 pl-5">
             <li>
-              In {SERVICES[other(to)].name}, tap <strong>⋯</strong> on any song →{" "}
+              In {SERVICES[sourceApp].name}, tap <strong>⋯</strong> on any song →{" "}
               <strong>Share</strong>.
             </li>
             <li>

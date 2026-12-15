@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Duet",
-  description: "Share songs and playlists between Spotify and Apple Music.",
+  description: "Share songs and playlists between Spotify, Apple Music and YouTube Music.",
   // iPhone: open full screen when launched from the home screen.
   appleWebApp: { capable: true, title: "Duet", statusBarStyle: "default" },
 };

@@ -2,22 +2,36 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { findLink } from "@/lib/links";
+import { findLink, linkFor as urlFor } from "@/lib/links";
 import type { ResolvedSong } from "@/lib/resolve";
-import { other, saveDirection, SERVICES, useBrowserValue, useDirection, type Service } from "./device";
-
-const urlFor = (song: ResolvedSong, s: Service) =>
-  s === "spotify" ? song.spotifyUrl : song.appleMusicUrl;
+import {
+  availableServices,
+  other,
+  saveDirection,
+  SERVICES,
+  useBrowserValue,
+  useDirection,
+  type Direction,
+  type Service,
+} from "./device";
 
 interface ConverterProps {
   /** A link that arrived from the share menu or a Shortcut, already converted on the server. */
   initialUrl?: string;
   initialSong?: ResolvedSong | null;
   initialError?: string | null;
+  /** Whether this Duet has a YouTube API key, so YouTube Music can be offered. */
+  youtubeEnabled?: boolean;
 }
 
-export function Converter({ initialUrl = "", initialSong = null, initialError = null }: ConverterProps) {
-  const from = useDirection();
+export function Converter({
+  initialUrl = "",
+  initialSong = null,
+  initialError = null,
+  youtubeEnabled = false,
+}: ConverterProps) {
+  const services = availableServices(youtubeEnabled);
+  const { from, to } = useDirection(youtubeEnabled);
   const [url, setUrl] = useState(initialUrl);
   const [song, setSong] = useState<ResolvedSong | null>(initialSong);
   const [error, setError] = useState<string | null>(initialError);
@@ -30,10 +44,13 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
   // A result shows the direction of the link that was converted, which can
   // differ from this device's saved setting (e.g. a link opened from a Shortcut).
   const resultFrom: Service = song?.source ?? from;
-  const to = other(resultFrom);
+  const resultTo: Service = to !== resultFrom ? to : other(resultFrom);
 
-  function changeDirection(next: Service) {
-    saveDirection(next);
+  /** Pick a side; picking the service already on the other side swaps them. */
+  function changeDirection(next: Partial<Direction>) {
+    let d = { from, to, ...next };
+    if (d.from === d.to) d = next.from ? { from: d.from, to: from } : { from: to, to: d.to };
+    saveDirection(d);
     setCopied(false);
   }
 
@@ -63,7 +80,7 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
     }
     const link = findLink(text);
     if (!link) {
-      setError("Your clipboard doesn't have a Spotify or Apple Music song link.");
+      setError(`Your clipboard doesn't have a ${listNames(services)} song link.`);
       return;
     }
     setUrl(link);
@@ -84,7 +101,7 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
       setSong(data);
       // Pasted a link from the other side? Flip the switch to match.
       if (data.source !== from) {
-        changeDirection(data.source);
+        changeDirection({ from: data.source });
         setNotice(`That's a ${SERVICES[data.source as Service].name} link, so I switched directions.`);
       }
     } catch (err) {
@@ -95,14 +112,14 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
   }
 
   async function copyConverted() {
-    const target = song && urlFor(song, to);
+    const target = song && urlFor(song, resultTo);
     if (!target) return;
     await navigator.clipboard.writeText(target);
     setCopied(true);
   }
 
   async function shareConverted() {
-    const target = song && urlFor(song, to);
+    const target = song && urlFor(song, resultTo);
     if (!target) return;
     try {
       await navigator.share({ title: `${song.title} by ${song.artist}`, url: target });
@@ -111,15 +128,22 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
     }
   }
 
-  const converted = song ? urlFor(song, to) : undefined;
+  const converted = song ? urlFor(song, resultTo) : undefined;
   const original = song ? urlFor(song, resultFrom) : undefined;
+  // Any other service the song was found on, e.g. YouTube Music when converting Spotify → Apple Music.
+  const elsewhere = song
+    ? services.flatMap((s) => {
+        const link = s !== resultFrom && s !== resultTo ? urlFor(song, s) : undefined;
+        return link ? [{ service: s, link }] : [];
+      })
+    : [];
 
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-8 px-6 py-16">
       <header>
         <h1 className="text-3xl font-semibold tracking-tight">Duet</h1>
         <p className="mt-2 text-neutral-500">
-          Turn a song link from one service into a link for the other.
+          Turn a song link from one service into a link for another.
         </p>
       </header>
 
@@ -128,16 +152,21 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
         aria-label="Conversion direction"
         className="flex items-center justify-between gap-2 rounded-xl border border-neutral-200 p-2 dark:border-neutral-800"
       >
-        <span className="flex-1 text-center font-medium">{SERVICES[from].name}</span>
+        <ServicePicker
+          label="From"
+          value={from}
+          services={services}
+          onChange={(s) => changeDirection({ from: s })}
+        />
         <button
           type="button"
-          onClick={() => changeDirection(to)}
+          onClick={() => changeDirection({ from: to, to: from })}
           aria-label={`Switch to ${SERVICES[to].name} to ${SERVICES[from].name}`}
           className="rounded-full border border-neutral-300 px-4 py-2 text-lg leading-none hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-900"
         >
           ⇄
         </button>
-        <span className="flex-1 text-center font-medium">{SERVICES[to].name}</span>
+        <ServicePicker label="To" value={to} services={services} onChange={(s) => changeDirection({ to: s })} />
       </div>
 
       <form onSubmit={resolve} className="flex flex-col gap-3 sm:flex-row">
@@ -201,14 +230,14 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
                 rel="noopener noreferrer"
                 className="rounded-lg bg-foreground px-4 py-3 text-center font-medium text-background"
               >
-                Open in {SERVICES[to].name}
+                Open in {SERVICES[resultTo].name}
               </a>
               <div className={`grid gap-2 ${canShare ? "grid-cols-2" : "grid-cols-1"}`}>
                 <button
                   onClick={copyConverted}
                   className="rounded-lg border border-neutral-300 px-4 py-2 text-sm dark:border-neutral-700"
                 >
-                  {copied ? "Copied!" : `Copy ${SERVICES[to].name} link`}
+                  {copied ? "Copied!" : `Copy ${SERVICES[resultTo].name} link`}
                 </button>
                 {canShare && (
                   <button
@@ -222,19 +251,29 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
             </>
           ) : (
             <p className="rounded-lg border border-dashed border-neutral-300 px-4 py-3 text-center text-sm text-neutral-500 dark:border-neutral-700">
-              Couldn&apos;t find this song on {SERVICES[to].name}.
+              Couldn&apos;t find this song on {SERVICES[resultTo].name}.
             </p>
           )}
 
-          {original && (
-            <a
-              href={original}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-center text-sm text-neutral-500 underline underline-offset-4"
-            >
-              Open original in {SERVICES[resultFrom].name}
-            </a>
+          {(original || elsewhere.length > 0) && (
+            <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm text-neutral-500">
+              {original && (
+                <a href={original} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+                  Open original in {SERVICES[resultFrom].name}
+                </a>
+              )}
+              {elsewhere.map(({ service, link }) => (
+                <a
+                  key={service}
+                  href={link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-4"
+                >
+                  Open in {SERVICES[service].name}
+                </a>
+              ))}
+            </div>
           )}
         </section>
       )}
@@ -245,5 +284,40 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
         </Link>
       </footer>
     </main>
+  );
+}
+
+/** "Spotify or Apple Music", "Spotify, Apple Music or YouTube Music". */
+function listNames(services: Service[]): string {
+  const names = services.map((s) => SERVICES[s].name);
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names.join("");
+}
+
+function ServicePicker({
+  label,
+  value,
+  services,
+  onChange,
+}: {
+  label: string;
+  value: Service;
+  services: Service[];
+  onChange: (s: Service) => void;
+}) {
+  return (
+    <label className="relative flex-1 text-center font-medium">
+      <span className="sr-only">{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as Service)}
+        className="w-full cursor-pointer appearance-none rounded-lg bg-transparent px-2 py-2 text-center font-medium hover:bg-neutral-100 dark:hover:bg-neutral-900"
+      >
+        {services.map((s) => (
+          <option key={s} value={s}>
+            {SERVICES[s].name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

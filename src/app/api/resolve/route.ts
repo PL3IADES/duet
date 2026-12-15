@@ -1,4 +1,5 @@
-import { trailingUrlParam } from "@/lib/links";
+import { LINK_SERVICES, linkFor, SERVICE_NAMES, trailingUrlParam, type LinkService } from "@/lib/links";
+import { youtubeConfigured } from "@/lib/catalog/youtube";
 import { resolveSong, ResolveError } from "@/lib/resolve";
 
 /** JSON lookup used by the web page. Body: { "url": "<song link>" } */
@@ -22,10 +23,11 @@ export async function POST(request: Request) {
 
 /**
  * Plain-text lookup for Apple Shortcuts and scripts:
- *   GET /api/resolve?to=spotify|apple&url=<song link>
+ *   GET /api/resolve?to=spotify|apple|youtube&url=<song link>
  * Put `url` last and it needn't be URL-encoded (Shortcuts insert it raw).
  * Responds with just the converted link, or an error sentence with a 4xx/5xx status.
- * Without `to`, it converts to whichever service the link didn't come from.
+ * Without `to`, Spotify links convert to Apple Music and Apple Music and
+ * YouTube Music links convert to Spotify.
  */
 export async function GET(request: Request) {
   const { search, searchParams: params } = new URL(request.url);
@@ -35,15 +37,18 @@ export async function GET(request: Request) {
     new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
 
   if (!url) return text("Missing ?url=<song link>.", 400);
-  if (to && to !== "spotify" && to !== "apple") return text("`to` must be spotify or apple.", 400);
+  if (to && !LINK_SERVICES.includes(to as LinkService)) {
+    return text("`to` must be spotify, apple or youtube.", 400);
+  }
+  if (to === "youtube" && !youtubeConfigured()) {
+    return text("YouTube Music isn't set up: add YOUTUBE_API_KEY to .env.local.", 503);
+  }
 
   try {
     const song = await resolveSong(url);
-    const target = to ?? (song.source === "spotify" ? "apple" : "spotify");
-    const link = target === "spotify" ? song.spotifyUrl : song.appleMusicUrl;
-    if (!link) {
-      return text(`Couldn't find "${song.title}" on ${target === "spotify" ? "Spotify" : "Apple Music"}.`, 404);
-    }
+    const target = (to as LinkService | null) ?? (song.source === "spotify" ? "apple" : "spotify");
+    const link = linkFor(song, target);
+    if (!link) return text(`Couldn't find "${song.title}" on ${SERVICE_NAMES[target]}.`, 404);
     return text(link);
   } catch (err) {
     return errorResponse(err, text);

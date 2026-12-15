@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Duet",
     short_name: "Duet",
-    description: "Share songs between Spotify and Apple Music.",
+    description: "Share songs between Spotify, Apple Music and YouTube Music.",
     start_url: "/",
     scope: "/",
     display: "standalone",

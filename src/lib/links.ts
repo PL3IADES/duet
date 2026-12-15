@@ -1,6 +1,26 @@
-/** Recognize Spotify and Apple Music track share links. */
+/** Recognize Spotify, Apple Music and YouTube Music track share links. */
 
-export type ParsedLink = { service: "spotify" | "apple"; id: string; country?: string };
+export type LinkService = "spotify" | "apple" | "youtube";
+export type ParsedLink = { service: LinkService; id: string; country?: string };
+
+export const LINK_SERVICES: readonly LinkService[] = ["spotify", "apple", "youtube"];
+
+export const SERVICE_NAMES: Record<LinkService, string> = {
+  spotify: "Spotify",
+  apple: "Apple Music",
+  youtube: "YouTube Music",
+};
+
+/** The fields of a resolved song that hold each service's link. */
+export function linkFor(
+  song: { spotifyUrl?: string; appleMusicUrl?: string; youtubeMusicUrl?: string },
+  service: LinkService,
+): string | undefined {
+  return { spotify: song.spotifyUrl, apple: song.appleMusicUrl, youtube: song.youtubeMusicUrl }[service];
+}
+
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+const YOUTUBE_HOSTS = new Set(["music.youtube.com", "www.youtube.com", "youtube.com", "m.youtube.com"]);
 
 /** Pull the service and track ID out of a share link, or null if it isn't one. */
 export function parseLink(input: string): ParsedLink | null {
@@ -26,6 +46,17 @@ export function parseLink(input: string): ParsedLink | null {
     // /us/song/{slug}/{trackId}
     const m = url.pathname.match(/^\/[a-z]{2}\/song\/(?:[^/]+\/)?(\d+)\/?$/);
     return m ? { service: "apple", id: m[1], country } : null;
+  }
+
+  // YouTube Music shares music.youtube.com/watch?v={id}; the YouTube app
+  // shares youtu.be/{id} or youtube.com/watch?v={id} for the same video.
+  if (YOUTUBE_HOSTS.has(url.hostname) && url.pathname === "/watch") {
+    const v = url.searchParams.get("v");
+    return v && YOUTUBE_ID.test(v) ? { service: "youtube", id: v } : null;
+  }
+  if (url.hostname === "youtu.be") {
+    const id = url.pathname.replace(/^\/|\/$/g, "");
+    return YOUTUBE_ID.test(id) ? { service: "youtube", id } : null;
   }
 
   return null;

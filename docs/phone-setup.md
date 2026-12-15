@@ -8,17 +8,19 @@ Replace `https://YOUR-DUET.vercel.app` with your Duet address.
 - **Android (Chrome):** open your Duet address → **⋮** → **Add to Home screen** (or **Install app**).
 
 Duet then opens full screen with its own icon. Each phone remembers its own
-direction (Spotify → Apple Music or the reverse).
+direction (for example Spotify → Apple Music, or YouTube Music → Spotify if
+your Duet has YouTube Music set up).
 
 The quickest everyday flow: in your music app tap **Share → Copy Link**, open
 Duet, and tap **Paste**. Duet replaces whatever was in the box with the
 copied link and converts it straight away.
 
-## 2. Android: share straight from Spotify or Apple Music
+## 2. Android: share straight from your music app
 
 Once Duet is installed (step 1), it appears in Android's share menu:
 
 1. In Spotify, tap **⋯** on a song → **Share** → **More** → **Duet**.
+   YouTube Music works the same way: **⋮** → **Share** → **Duet**.
 2. Duet opens with the song already converted. Tap **Share…** to send it.
 
 ## 3. iPhone: a Shortcut in the share sheet
@@ -32,7 +34,7 @@ fills in your Duet address automatically.
 
 **One-tap install for others:** once the Shortcut works, long-press it →
 **Share** → **Copy iCloud Link**. Set that link as `SHORTCUT_LINK_SPOTIFY`
-(or `SHORTCUT_LINK_APPLE` for the reverse Shortcut) in your hosting
+(or `SHORTCUT_LINK_APPLE` / `SHORTCUT_LINK_YOUTUBE` for the other Shortcuts) in your hosting
 environment variables and redeploy. The `/iphone` page then shows an
 **Add Shortcut** button.
 
@@ -60,13 +62,16 @@ then pick Messages or whoever you're sending to.
 
 - **Send as Apple Music link** (for Spotify listeners on iPhone): same steps,
   with `to=apple` in the URL and `music.apple.com` in the **If** check.
+- **Send as YouTube Music link** (needs `YOUTUBE_API_KEY`): same steps, with
+  `to=youtube` in the URL and `music.youtube.com` in the **If** check.
 - **Open in Duet** (to see the song first): add **URL Encode** on
   **Shortcut Input**, then **URL** →
   `https://YOUR-DUET.vercel.app/?url=[URL Encoded Text]`, then **Open URLs**.
 
 ## For script writers
 
-`GET /api/resolve?to=spotify|apple&url=<song link>` responds with just the
+`GET /api/resolve?to=spotify|apple|youtube&url=<song link>` responds with just the
 converted link as plain text, or an error sentence with a 4xx/5xx status.
 When `url` is the last parameter it doesn't need to be URL-encoded.
-Leave out `to` to convert to whichever service the link didn't come from.
+Leave out `to` to convert Spotify links to Apple Music, and Apple Music or
+YouTube Music links to Spotify.
