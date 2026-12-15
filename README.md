@@ -1,6 +1,6 @@
 # Duet
 
-**Share songs and keep playlists in sync between Spotify and Apple Music.**
+**Share songs and keep playlists in sync between Spotify, Apple Music and YouTube Music.**
 
 You use Spotify, they use Apple Music. Duet lets you send each other songs
 that open in your own app, and (soon) build shared playlists that show up as
@@ -14,8 +14,9 @@ not as a public service.
 
 Early. Here's what works and what's planned:
 
-- [x] **Song sharing:** paste a Spotify or Apple Music link and get the
-      matching link on the other service, in either direction.
+- [x] **Song sharing:** paste a Spotify, Apple Music or YouTube Music link and
+      get the matching link on the others, in any direction. (YouTube Music is
+      optional and needs a free API key; see below.)
 - [x] **Phone app:** add Duet to your home screen. On Android it appears in the
       share menu; on iPhone a Shortcut does the same. See [docs/phone-setup.md](docs/phone-setup.md).
 - [ ] **Account linking:** sign in with Spotify (OAuth) and Apple Music (MusicKit JS).
@@ -38,7 +39,7 @@ user ──► │  (track = ISRC + title + artist)       │ ◄── user
 - Songs are matched across services by **ISRC** (a standard ID for each
   recording, which both APIs expose), with title + artist search as a fallback.
 - Each service is a `MusicProvider` (see [`src/lib/providers/types.ts`](src/lib/providers/types.ts)),
-  so adding another service (YouTube Music, Tidal, Deezer) means writing one more provider.
+  so adding another service (Tidal, Deezer, or YouTube Music for playlist sync) means writing one more provider.
 
 ### Known limitations
 
@@ -56,6 +57,14 @@ free [Spotify developer app](https://developer.spotify.com/dashboard). Song
 sharing only uses the app's client ID and secret, with no Spotify sign-in.
 Apple Music lookups use Apple's free iTunes Search API, so there's no Apple cost yet.
 
+YouTube Music is optional. To turn it on, create a free API key in the
+[Google Cloud console](https://console.cloud.google.com/apis/credentials),
+enable **YouTube Data API v3** for its project, and set `YOUTUBE_API_KEY`.
+YouTube Music has no public API, so Duet looks songs up through YouTube's: the
+free quota allows roughly 100 conversions *into* YouTube Music a day (each
+search costs about 101 of the 10,000 daily units; opening a YouTube Music link
+costs 1). If the quota runs out, Spotify ↔ Apple Music keeps working.
+
 ```bash
 git clone <this repo>
 cd duet
@@ -70,7 +79,8 @@ Open http://localhost:3000.
 
 Duet runs anywhere Next.js does. The quickest option is [Vercel](https://vercel.com)'s
 free plan: import your fork, add `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`
-as environment variables, and deploy. Then follow
+as environment variables (plus `YOUTUBE_API_KEY` if you want YouTube Music),
+and deploy. Then follow
 [docs/phone-setup.md](docs/phone-setup.md) to put it on your phones.
 
 ## Contributing

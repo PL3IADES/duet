@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { youtubeConfigured } from "@/lib/catalog/youtube";
 import { ShortcutGuide, type InstallLinks } from "./shortcut-guide";
 
 export const metadata: Metadata = {
   title: "iPhone Shortcut · Duet",
-  description: "Send songs from Apple Music or Spotify's share sheet in one tap.",
+  description: "Send songs from Spotify, Apple Music or YouTube Music's share sheet in one tap.",
 };
 
 /** Only accept real iCloud Shortcut links from configuration. */
@@ -17,6 +18,7 @@ export default function IphonePage() {
   const installLinks: InstallLinks = {
     spotify: icloudShortcut(process.env.SHORTCUT_LINK_SPOTIFY),
     apple: icloudShortcut(process.env.SHORTCUT_LINK_APPLE),
+    youtube: icloudShortcut(process.env.SHORTCUT_LINK_YOUTUBE),
   };
-  return <ShortcutGuide installLinks={installLinks} />;
+  return <ShortcutGuide installLinks={installLinks} youtubeEnabled={youtubeConfigured()} />;
 }
