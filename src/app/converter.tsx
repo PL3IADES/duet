@@ -2,186 +2,92 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { findLink } from "@/lib/links";
+import { findLink, parseLink } from "@/lib/links";
 import type { ResolvedSong } from "@/lib/resolve";
-import { other, saveDirection, SERVICES, useBrowserValue, useDirection, type Service } from "./device";
+import { SERVICES, useBrowserValue, type Service } from "./device";
 
+const ORDER: Service[] = ["spotify", "apple", "youtube"];
 const urlFor = (song: ResolvedSong, s: Service) =>
   s === "spotify" ? song.spotifyUrl : s === "apple" ? song.appleMusicUrl : song.youtubeMusicUrl;
+const isSearchLink = (url: string) => url.includes("music.youtube.com/search");
 
 interface ConverterProps {
-  /** A link that arrived from the share menu or a Shortcut, already converted on the server. */
   initialUrl?: string;
   initialSong?: ResolvedSong | null;
   initialError?: string | null;
 }
 
 export function Converter({ initialUrl = "", initialSong = null, initialError = null }: ConverterProps) {
-  const from = useDirection();
   const [url, setUrl] = useState(initialUrl);
   const [song, setSong] = useState<ResolvedSong | null>(initialSong);
   const [error, setError] = useState<string | null>(initialError);
-  const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [copied, setCopied] = useState(false);
-  // false on the server, real answer on the device: no hydration mismatch.
+  const [copied, setCopied] = useState<Service | null>(null);
   const canShare = useBrowserValue(() => "share" in navigator, false);
+  const detected = parseLink(url)?.service;
 
-  // A result shows the direction of the link that was converted, which can
-  // differ from this device's saved setting (e.g. a link opened from a Shortcut).
-  const resultFrom: Service = song?.source ?? from;
-  const to = other(resultFrom);
+  function clearResult() { setError(null); setSong(null); setCopied(null); }
 
-  function changeDirection(next: Service) {
-    saveDirection(next);
-    setCopied(false);
-  }
-
-  function clearResult() {
-    setError(null);
-    setNotice(null);
-    setSong(null);
-    setCopied(false);
-  }
-
-  function resolve(e: React.FormEvent) {
-    e.preventDefault();
-    convert(url);
-  }
-
-  /** Clear the box, drop in the song link from the clipboard, and convert it. */
   async function pasteFromClipboard() {
-    clearResult();
-    setUrl("");
+    clearResult(); setUrl("");
     let text: string;
-    try {
-      text = await navigator.clipboard.readText();
-    } catch {
-      // Denied, or a browser without clipboard reading.
-      setError("Couldn't read your clipboard. Long-press the box and paste instead.");
-      return;
-    }
+    try { text = await navigator.clipboard.readText(); }
+    catch { setError("Couldn't read your clipboard. Long-press the box and paste instead."); return; }
     const link = findLink(text);
-    if (!link) {
-      setError("Your clipboard doesn't have a Spotify, Apple Music or YouTube Music song link.");
-      return;
-    }
-    setUrl(link);
-    convert(link);
+    if (!link) { setError("Your clipboard doesn't have a Spotify, Apple Music or YouTube Music song link."); return; }
+    setUrl(link); convert(link);
   }
 
   async function convert(link: string) {
-    clearResult();
-    setLoading(true);
+    clearResult(); setLoading(true);
     try {
-      const res = await fetch("/api/resolve", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ url: link }),
-      });
+      const res = await fetch("/api/resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: link }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Something went wrong.");
       setSong(data);
-      // Pasted a link from the other side? Flip the switch to match.
-      if (data.source !== from) {
-        changeDirection(data.source);
-        setNotice(`That's a ${SERVICES[data.source as Service].name} link, so I switched directions.`);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
-    } finally {
-      setLoading(false);
-    }
+    } catch (err) { setError(err instanceof Error ? err.message : "Something went wrong."); }
+    finally { setLoading(false); }
   }
 
-  async function copyConverted() {
-    const target = song && urlFor(song, to);
-    if (!target) return;
-    await navigator.clipboard.writeText(target);
-    setCopied(true);
+  async function copy(s: Service) {
+    const target = song && urlFor(song, s); if (!target) return;
+    await navigator.clipboard.writeText(target); setCopied(s);
   }
-
-  async function shareConverted() {
-    const target = song && urlFor(song, to);
-    if (!target) return;
-    try {
-      await navigator.share({ title: `${song.title} by ${song.artist}`, url: target });
-    } catch {
-      // Closing the share sheet throws AbortError; nothing to do.
-    }
+  async function share(s: Service) {
+    const target = song && urlFor(song, s); if (!target || !song) return;
+    try { await navigator.share({ title: `${song.title} by ${song.artist}`, url: target }); } catch {}
   }
-
-  const converted = song ? urlFor(song, to) : undefined;
-  const original = song ? urlFor(song, resultFrom) : undefined;
 
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-8 px-6 py-16">
       <header>
         <h1 className="text-3xl font-semibold tracking-tight">Duet</h1>
-        <p className="mt-2 text-neutral-500">
-          Turn a song link from one service into a link for the other.
-        </p>
+        <p className="mt-2 text-neutral-500">Paste a song link — get it on Spotify, Apple Music and YouTube Music.</p>
       </header>
 
-      <div
-        role="group"
-        aria-label="Conversion direction"
-        className="flex items-center justify-between gap-2 rounded-xl border border-neutral-200 p-2 dark:border-neutral-800"
-      >
-        <span className="flex-1 text-center font-medium">{SERVICES[from].name}</span>
-        <button
-          type="button"
-          onClick={() => changeDirection(to)}
-          aria-label={`Switch to ${SERVICES[to].name} to ${SERVICES[from].name}`}
-          className="rounded-full border border-neutral-300 px-4 py-2 text-lg leading-none hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-900"
-        >
-          ⇄
-        </button>
-        <span className="flex-1 text-center font-medium">{SERVICES[to].name}</span>
-      </div>
-
-      <form onSubmit={resolve} className="flex flex-col gap-3 sm:flex-row">
-        <label htmlFor="song-url" className="sr-only">
-          {SERVICES[from].name} song link
-        </label>
-        <div className="relative flex-1">
-          <input
-            id="song-url"
-            type="url"
-            required
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder={SERVICES[from].placeholder}
-            className="w-full rounded-lg border border-neutral-300 bg-transparent py-3 pl-4 pr-20 outline-none focus:border-neutral-500 dark:border-neutral-700"
-          />
-          <button
-            type="button"
-            onClick={pasteFromClipboard}
-            disabled={loading}
-            aria-label="Replace with the link on your clipboard and convert it"
-            className="absolute inset-y-1.5 right-1.5 rounded-md bg-neutral-100 px-3 text-sm font-medium hover:bg-neutral-200 disabled:opacity-50 dark:bg-neutral-800 dark:hover:bg-neutral-700"
-          >
-            Paste
+      <form onSubmit={(e) => { e.preventDefault(); convert(url); }} className="flex flex-col gap-3">
+        <label htmlFor="song-url" className="sr-only">Song link</label>
+        <div className="relative">
+          <input id="song-url" type="url" required value={url} onChange={(e) => setUrl(e.target.value)}
+            placeholder="Paste a Spotify, Apple Music or YouTube Music link…"
+            className="w-full rounded-lg border border-neutral-300 bg-transparent py-3 pl-4 pr-20 outline-none focus:border-neutral-500 dark:border-neutral-700" />
+          <button type="button" onClick={pasteFromClipboard} disabled={loading}
+            className="absolute inset-y-1.5 right-1.5 rounded-md bg-neutral-100 px-3 text-sm font-medium hover:bg-neutral-200 disabled:opacity-50 dark:bg-neutral-800 dark:hover:bg-neutral-700">Paste</button>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-neutral-500" aria-live="polite">
+            {detected ? <>Detected: <span className="font-medium text-foreground">{SERVICES[detected].name}</span></> : "Any of the three services works."}
+          </p>
+          <button type="submit" disabled={loading} className="rounded-lg bg-foreground px-5 py-2.5 font-medium text-background disabled:opacity-50">
+            {loading ? "Finding…" : "Convert"}
           </button>
         </div>
-        <button
-          type="submit"
-          disabled={loading}
-          className="rounded-lg bg-foreground px-5 py-3 font-medium text-background disabled:opacity-50"
-        >
-          {loading ? "Finding…" : "Convert"}
-        </button>
       </form>
 
-      {notice && <p className="text-sm text-neutral-500">{notice}</p>}
-      {error && (
-        <p role="alert" className="text-red-600 dark:text-red-400">
-          {error}
-        </p>
-      )}
+      {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}
 
       {song && (
-        <section className="flex flex-col gap-4 rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">
+        <section className="flex flex-col gap-4">
           <div className="flex items-center gap-4">
             {song.artworkUrl && (
               // eslint-disable-next-line @next/next/no-img-element -- remote artwork from many CDNs
@@ -190,59 +96,42 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
             <div className="min-w-0">
               <p className="truncate font-medium">{song.title}</p>
               <p className="truncate text-neutral-500">{song.artist}</p>
+              <p className="mt-1 text-sm text-neutral-500">From {SERVICES[song.source].name}</p>
             </div>
           </div>
 
-          {converted ? (
-            <>
-              <a
-                href={converted}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-lg bg-foreground px-4 py-3 text-center font-medium text-background"
-              >
-                Open in {SERVICES[to].name}
-              </a>
-              <div className={`grid gap-2 ${canShare ? "grid-cols-2" : "grid-cols-1"}`}>
-                <button
-                  onClick={copyConverted}
-                  className="rounded-lg border border-neutral-300 px-4 py-2 text-sm dark:border-neutral-700"
-                >
-                  {copied ? "Copied!" : `Copy ${SERVICES[to].name} link`}
-                </button>
-                {canShare && (
-                  <button
-                    onClick={shareConverted}
-                    className="rounded-lg border border-neutral-300 px-4 py-2 text-sm dark:border-neutral-700"
-                  >
-                    Share…
-                  </button>
-                )}
-              </div>
-            </>
-          ) : (
-            <p className="rounded-lg border border-dashed border-neutral-300 px-4 py-3 text-center text-sm text-neutral-500 dark:border-neutral-700">
-              Couldn&apos;t find this song on {SERVICES[to].name}.
-            </p>
-          )}
-
-          {original && (
-            <a
-              href={original}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-center text-sm text-neutral-500 underline underline-offset-4"
-            >
-              Open original in {SERVICES[resultFrom].name}
-            </a>
-          )}
+          <ul className="flex flex-col gap-3">
+            {ORDER.map((s) => {
+              const target = urlFor(song, s);
+              const isSource = s === song.source;
+              return (
+                <li key={s} className="rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h2 className="font-medium">{SERVICES[s].name}</h2>
+                    {isSource && <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500 dark:bg-neutral-800">original</span>}
+                    {target && isSearchLink(target) && <span className="text-xs text-neutral-500">search link</span>}
+                  </div>
+                  {target ? (
+                    <>
+                      <p className="mt-1 truncate text-sm text-neutral-500">{target}</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <a href={target} target="_blank" rel="noopener noreferrer" className="flex-1 rounded-lg bg-foreground px-4 py-2.5 text-center text-sm font-medium text-background">Open</a>
+                        <button onClick={() => copy(s)} className="flex-1 rounded-lg border border-neutral-300 px-4 py-2.5 text-sm dark:border-neutral-700">{copied === s ? "Copied!" : "Copy link"}</button>
+                        {canShare && <button onClick={() => share(s)} className="rounded-lg border border-neutral-300 px-4 py-2.5 text-sm dark:border-neutral-700">Share…</button>}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="mt-1 text-sm text-neutral-500">Couldn&apos;t find this song on {SERVICES[s].name}.</p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         </section>
       )}
 
       <footer className="mt-auto pt-8 text-center text-sm text-neutral-500">
-        <Link href="/iphone" className="underline underline-offset-4">
-          On iPhone? Send songs straight from the share sheet →
-        </Link>
+        <Link href="/iphone" className="underline underline-offset-4">On iPhone? Send songs straight from the share sheet →</Link>
       </footer>
     </main>
   );
