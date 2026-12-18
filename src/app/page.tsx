@@ -29,7 +29,7 @@ async function SharedSong({ searchParams }: Pick<PageProps<"/">, "searchParams">
 
   const link = findLink(shared);
   if (!link) {
-    return <Converter initialError="That share didn't include a Spotify or Apple Music song link." />;
+    return <Converter initialError="That share didn't include a Spotify, Apple Music or YouTube Music song link." />;
   }
 
   let song: ResolvedSong | null = null;

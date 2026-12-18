@@ -22,7 +22,7 @@ export async function POST(request: Request) {
 
 /**
  * Plain-text lookup for Apple Shortcuts and scripts:
- *   GET /api/resolve?to=spotify|apple&url=<song link>
+ *   GET /api/resolve?to=spotify|apple|youtube&url=<song link>
  * Put `url` last and it needn't be URL-encoded (Shortcuts insert it raw).
  * Responds with just the converted link, or an error sentence with a 4xx/5xx status.
  * Without `to`, it converts to whichever service the link didn't come from.
@@ -35,14 +35,19 @@ export async function GET(request: Request) {
     new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
 
   if (!url) return text("Missing ?url=<song link>.", 400);
-  if (to && to !== "spotify" && to !== "apple") return text("`to` must be spotify or apple.", 400);
+  if (to && to !== "spotify" && to !== "apple" && to !== "youtube") {
+    return text("`to` must be spotify, apple or youtube.", 400);
+  }
 
   try {
     const song = await resolveSong(url);
+    // Default keeps the old two-service behavior; YouTube links go to Spotify.
     const target = to ?? (song.source === "spotify" ? "apple" : "spotify");
-    const link = target === "spotify" ? song.spotifyUrl : song.appleMusicUrl;
+    const link =
+      target === "spotify" ? song.spotifyUrl : target === "apple" ? song.appleMusicUrl : song.youtubeMusicUrl;
     if (!link) {
-      return text(`Couldn't find "${song.title}" on ${target === "spotify" ? "Spotify" : "Apple Music"}.`, 404);
+      const name = target === "spotify" ? "Spotify" : target === "apple" ? "Apple Music" : "YouTube Music";
+      return text(`Couldn't find "${song.title}" on ${name}.`, 404);
     }
     return text(link);
   } catch (err) {

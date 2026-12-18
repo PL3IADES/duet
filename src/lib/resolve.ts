@@ -1,21 +1,31 @@
 /**
- * Turn a Spotify or Apple Music track link into links for both services.
+ * Turn a Spotify, Apple Music or YouTube Music track link into links for
+ * all three services.
  */
 
 import { isSpotifyShortLink, parseLink } from "./links";
 import { bestMatch } from "./match";
 import { getAppleTrack, searchApple } from "./catalog/apple";
 import { getSpotifyTrack, searchSpotify, SpotifyNotConfiguredError } from "./catalog/spotify";
+import {
+  getYouTubeTrack,
+  searchYouTube,
+  youtubeMusicSearchUrl,
+  YouTubeNotConfiguredError,
+} from "./catalog/youtube";
 import type { CatalogTrack } from "./catalog/types";
+
+export type ServiceId = "spotify" | "apple" | "youtube";
 
 export interface ResolvedSong {
   /** The service the pasted link came from. */
-  source: "spotify" | "apple";
+  source: ServiceId;
   title: string;
   artist: string;
   artworkUrl?: string;
   spotifyUrl?: string;
   appleMusicUrl?: string;
+  youtubeMusicUrl?: string;
 }
 
 export class ResolveError extends Error {
@@ -40,34 +50,67 @@ async function expandSpotifyShortLink(input: string): Promise<string | null> {
   return html.match(/https:\/\/open\.spotify\.com\/track\/[A-Za-z0-9]{22}/)?.[0] ?? null;
 }
 
+const SERVICE_NAMES: Record<ServiceId, string> = {
+  spotify: "Spotify",
+  apple: "Apple Music",
+  youtube: "YouTube Music",
+};
+
+/** A failed lookup for a *target* service shouldn't sink the whole result. */
+async function attempt<T>(fn: () => Promise<T>): Promise<T | null> {
+  try {
+    return await fn();
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveSong(input: string): Promise<ResolvedSong> {
   const link = parseLink(input) ?? parseLink((await expandSpotifyShortLink(input)) ?? "");
   if (!link) {
-    throw new ResolveError("Paste a link to a song on Spotify or Apple Music.", 400);
+    throw new ResolveError("Paste a link to a song on Spotify, Apple Music or YouTube Music.", 400);
   }
 
   try {
-    let spotify: CatalogTrack | null;
-    let apple: CatalogTrack | null;
-
-    if (link.service === "spotify") {
-      spotify = await getSpotifyTrack(link.id);
-      if (!spotify) throw new ResolveError("Couldn't find that song on Spotify.", 404);
-      apple = bestMatch(spotify, await searchApple(spotify.title, spotify.artist));
-    } else {
-      apple = await getAppleTrack(link.id, link.country);
-      if (!apple) throw new ResolveError("Couldn't find that song on Apple Music.", 404);
-      spotify = bestMatch(apple, await searchSpotify(apple.title, apple.artist));
+    const source: CatalogTrack | null =
+      link.service === "spotify"
+        ? await getSpotifyTrack(link.id)
+        : link.service === "apple"
+          ? await getAppleTrack(link.id, link.country)
+          : await getYouTubeTrack(link.id);
+    if (!source) {
+      throw new ResolveError(`Couldn't find that song on ${SERVICE_NAMES[link.service]}.`, 404);
     }
 
-    const source = (link.service === "spotify" ? spotify : apple)!;
+    const [spotify, apple, youtube] = await Promise.all([
+      link.service === "spotify"
+        ? source
+        : attempt(async () => bestMatch(source, await searchSpotify(source.title, source.artist))),
+      link.service === "apple"
+        ? source
+        : attempt(async () => bestMatch(source, await searchApple(source.title, source.artist))),
+      link.service === "youtube"
+        ? source
+        : attempt(async () => {
+            try {
+              return bestMatch(source, await searchYouTube(source.title, source.artist));
+            } catch (err) {
+              if (!(err instanceof YouTubeNotConfiguredError)) throw err;
+              // No API key: link to a YouTube Music search for the song
+              // instead of an exact track.
+              return { ...source, url: youtubeMusicSearchUrl(source.title, source.artist) };
+            }
+          }),
+    ]);
+
     return {
       source: link.service,
       title: source.title,
       artist: source.artist,
-      artworkUrl: source.artworkUrl ?? spotify?.artworkUrl ?? apple?.artworkUrl,
+      artworkUrl: source.artworkUrl ?? spotify?.artworkUrl ?? apple?.artworkUrl ?? youtube?.artworkUrl,
       spotifyUrl: spotify?.url,
       appleMusicUrl: apple?.url,
+      youtubeMusicUrl: youtube?.url,
     };
   } catch (err) {
     if (err instanceof SpotifyNotConfiguredError) throw new ResolveError(err.message, 503);

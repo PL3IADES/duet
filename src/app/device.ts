@@ -7,14 +7,17 @@
 
 import { useSyncExternalStore } from "react";
 
-export type Service = "spotify" | "apple";
+export type Service = "spotify" | "apple" | "youtube";
 
 export const SERVICES: Record<Service, { name: string; placeholder: string; host: string }> = {
   spotify: { name: "Spotify", placeholder: "https://open.spotify.com/track/…", host: "open.spotify.com" },
   apple: { name: "Apple Music", placeholder: "https://music.apple.com/us/album/…?i=…", host: "music.apple.com" },
+  youtube: { name: "YouTube Music", placeholder: "https://music.youtube.com/watch?v=…", host: "music.youtube.com" },
 };
 
-export const other = (s: Service): Service => (s === "spotify" ? "apple" : "spotify");
+/** The service a conversion targets: cycles Spotify → Apple → YouTube → Spotify. */
+export const other = (s: Service): Service =>
+  s === "spotify" ? "apple" : s === "apple" ? "youtube" : "spotify";
 
 // Each device remembers its own direction: your phone and theirs can differ.
 const STORAGE_KEY = "duet:from";
@@ -35,7 +38,10 @@ const noopSubscribe = () => () => {};
 export function useDirection(): Service {
   return useSyncExternalStore(
     subscribe,
-    () => (localStorage.getItem(STORAGE_KEY) === "apple" ? "apple" : "spotify"),
+    () => {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved === "apple" || saved === "youtube" ? saved : "spotify";
+    },
     () => "spotify",
   );
 }

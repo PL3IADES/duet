@@ -7,7 +7,7 @@ import type { ResolvedSong } from "@/lib/resolve";
 import { other, saveDirection, SERVICES, useBrowserValue, useDirection, type Service } from "./device";
 
 const urlFor = (song: ResolvedSong, s: Service) =>
-  s === "spotify" ? song.spotifyUrl : song.appleMusicUrl;
+  s === "spotify" ? song.spotifyUrl : s === "apple" ? song.appleMusicUrl : song.youtubeMusicUrl;
 
 interface ConverterProps {
   /** A link that arrived from the share menu or a Shortcut, already converted on the server. */
@@ -63,7 +63,7 @@ export function Converter({ initialUrl = "", initialSong = null, initialError = 
     }
     const link = findLink(text);
     if (!link) {
-      setError("Your clipboard doesn't have a Spotify or Apple Music song link.");
+      setError("Your clipboard doesn't have a Spotify, Apple Music or YouTube Music song link.");
       return;
     }
     setUrl(link);

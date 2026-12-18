@@ -7,7 +7,7 @@
  * ISRC first, then by title + artist as a fallback.
  */
 
-export type ProviderId = "spotify" | "appleMusic";
+export type ProviderId = "spotify" | "appleMusic" | "youtubeMusic";
 
 /** A song as Duet understands it, independent of any one service. */
 export interface Track {

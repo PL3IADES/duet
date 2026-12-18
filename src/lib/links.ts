@@ -1,6 +1,6 @@
-/** Recognize Spotify and Apple Music track share links. */
+/** Recognize Spotify, Apple Music and YouTube Music track share links. */
 
-export type ParsedLink = { service: "spotify" | "apple"; id: string; country?: string };
+export type ParsedLink = { service: "spotify" | "apple" | "youtube"; id: string; country?: string };
 
 /** Pull the service and track ID out of a share link, or null if it isn't one. */
 export function parseLink(input: string): ParsedLink | null {
@@ -26,6 +26,24 @@ export function parseLink(input: string): ParsedLink | null {
     // /us/song/{slug}/{trackId}
     const m = url.pathname.match(/^\/[a-z]{2}\/song\/(?:[^/]+\/)?(\d+)\/?$/);
     return m ? { service: "apple", id: m[1], country } : null;
+  }
+
+  if (
+    url.hostname === "music.youtube.com" ||
+    url.hostname === "www.youtube.com" ||
+    url.hostname === "youtube.com" ||
+    url.hostname === "m.youtube.com"
+  ) {
+    // /watch?v={videoId} or /shorts/{videoId}
+    const v = url.pathname === "/watch" ? url.searchParams.get("v") : null;
+    const m = url.pathname.match(/^\/shorts\/([A-Za-z0-9_-]{11})\/?$/);
+    const id = v ?? m?.[1];
+    return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? { service: "youtube", id } : null;
+  }
+
+  if (url.hostname === "youtu.be") {
+    const m = url.pathname.match(/^\/([A-Za-z0-9_-]{11})\/?$/);
+    return m ? { service: "youtube", id: m[1] } : null;
   }
 
   return null;

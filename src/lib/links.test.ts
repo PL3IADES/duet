@@ -21,6 +21,18 @@ test("parses Apple Music album-track and song links", () => {
   assert.equal(parseLink("https://music.apple.com/gb/song/some-song/1440857781")?.id, "1440857781");
 });
 
+test("parses YouTube Music and YouTube watch links", () => {
+  assert.deepEqual(parseLink("https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=abc"), {
+    service: "youtube",
+    id: "dQw4w9WgXcQ",
+  });
+  assert.equal(parseLink("https://www.youtube.com/watch?v=dQw4w9WgXcQ")?.service, "youtube");
+  assert.equal(parseLink("https://youtu.be/dQw4w9WgXcQ?t=42")?.id, "dQw4w9WgXcQ");
+  assert.equal(parseLink("https://www.youtube.com/shorts/dQw4w9WgXcQ")?.id, "dQw4w9WgXcQ");
+  assert.equal(parseLink("https://music.youtube.com/playlist?list=OLAK5uy_abc"), null);
+  assert.equal(parseLink("https://www.youtube.com/watch?v=short"), null);
+});
+
 test("rejects other links", () => {
   assert.equal(parseLink("https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy"), null);
   assert.equal(parseLink("http://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"), null);
@@ -34,6 +46,10 @@ test("finds a song link inside shared text", () => {
     "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=x",
   );
   assert.equal(findLink("try https://spotify.link/AbC123 now"), "https://spotify.link/AbC123");
+  assert.equal(
+    findLink("song https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=x enjoy"),
+    "https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=x",
+  );
   assert.equal(findLink("see https://example.com/track/1 instead"), null);
   assert.equal(findLink(""), null);
 });
