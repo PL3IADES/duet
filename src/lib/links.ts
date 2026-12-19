@@ -2,15 +2,23 @@
 
 export type ParsedLink = { service: "spotify" | "apple" | "youtube"; id: string; country?: string };
 
-/** Pull the service and track ID out of a share link, or null if it isn't one. */
-export function parseLink(input: string): ParsedLink | null {
-  let url: URL;
+function shareUrl(input: string): URL | null {
+  const raw = input.trim();
+  if (raw.length > 4096 || !/^https:\/\//i.test(raw) || /[\s\\]/.test(raw)) return null;
   try {
-    url = new URL(input.trim());
+    const url = new URL(raw);
+    return url.username || url.password || url.port ? null : url;
   } catch {
     return null;
   }
-  if (url.protocol !== "https:") return null;
+}
+
+/** Pull the service and track ID out of a share link, or null if it isn't one. */
+export function parseLink(input: string): ParsedLink | null {
+  const uri = input.trim().match(/^spotify:track:([A-Za-z0-9]{22})$/);
+  if (uri) return { service: "spotify", id: uri[1] };
+  const url = shareUrl(input);
+  if (!url) return null;
 
   if (url.hostname === "open.spotify.com") {
     // /track/{id} or /intl-xx/track/{id}
@@ -18,14 +26,13 @@ export function parseLink(input: string): ParsedLink | null {
     return m ? { service: "spotify", id: m[1] } : null;
   }
 
-  if (url.hostname === "music.apple.com") {
-    const country = url.pathname.split("/")[1];
-    // /us/album/{slug}/{albumId}?i={trackId}
-    const i = url.searchParams.get("i");
-    if (i && /^\d+$/.test(i)) return { service: "apple", id: i, country };
-    // /us/song/{slug}/{trackId}
-    const m = url.pathname.match(/^\/[a-z]{2}\/song\/(?:[^/]+\/)?(\d+)\/?$/);
-    return m ? { service: "apple", id: m[1], country } : null;
+  if (url.hostname === "music.apple.com" || url.hostname === "itunes.apple.com") {
+    // Storefront and slug are optional. An album link needs a song ID in ?i=.
+    const path = url.pathname.match(/^\/(?:([a-z]{2})\/)?(album|song)\/(?:[^/]+\/)?(?:id)?(\d+)\/?$/);
+    if (!path) return null;
+    const id = path[2] === "album" ? url.searchParams.get("i") : path[3];
+    if (!id || !/^\d{1,15}$/.test(id)) return null;
+    return { service: "apple", id, country: path[1] ?? "us" };
   }
 
   if (
@@ -36,7 +43,7 @@ export function parseLink(input: string): ParsedLink | null {
   ) {
     // /watch?v={videoId} or /shorts/{videoId}
     const v = url.pathname === "/watch" ? url.searchParams.get("v") : null;
-    const m = url.pathname.match(/^\/shorts\/([A-Za-z0-9_-]{11})\/?$/);
+    const m = url.pathname.match(/^\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})\/?$/);
     const id = v ?? m?.[1];
     return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? { service: "youtube", id } : null;
   }
@@ -51,12 +58,8 @@ export function parseLink(input: string): ParsedLink | null {
 
 /** Spotify's app often shares short links (https://spotify.link/…) instead of track links. */
 export function isSpotifyShortLink(input: string): boolean {
-  try {
-    const url = new URL(input.trim());
-    return url.protocol === "https:" && url.hostname === "spotify.link" && url.pathname.length > 1;
-  } catch {
-    return false;
-  }
+  const url = shareUrl(input);
+  return url?.hostname === "spotify.link" && /^\/[A-Za-z0-9_-]{1,128}\/?$/.test(url.pathname);
 }
 
 /**
@@ -64,7 +67,8 @@ export function isSpotifyShortLink(input: string): boolean {
  * "Check out this song on Spotify! https://open.spotify.com/track/…".
  */
 export function findLink(text: string): string | null {
-  for (const candidate of text.match(/https:\/\/[^\s<>"']+/g) ?? []) {
+  for (const raw of text.match(/https:\/\/[^\s<>"']+|spotify:track:[A-Za-z0-9]{22}\b/gi) ?? []) {
+    const candidate = raw.replace(/[.,;!?)\]}]+$/, "");
     if (parseLink(candidate) || isSpotifyShortLink(candidate)) return candidate;
   }
   return null;

@@ -9,7 +9,8 @@
  * and to a YouTube Music search link instead of an exact track match.
  */
 
-import type { CatalogTrack } from "./types";
+import { catalogFetch } from "./http.ts";
+import type { CatalogTrack } from "./types.ts";
 
 export class YouTubeNotConfiguredError extends Error {
   constructor() {
@@ -26,7 +27,7 @@ export function youtubeMusicUrl(videoId: string): string {
 
 /** Fallback when no API key: a search that lands on the song in YouTube Music. */
 export function youtubeMusicSearchUrl(title: string, artist: string): string {
-  return `https://music.youtube.com/search?q=${encodeURIComponent(`${artist} ${title}`)}`;
+  return `https://music.youtube.com/search?q=${encodeURIComponent(`${artist} ${title}`.trim())}`;
 }
 
 /**
@@ -87,9 +88,8 @@ function apiKey(): string | undefined {
 async function youtubeApi<T>(path: string, params: Record<string, string>): Promise<T> {
   const key = apiKey();
   if (!key) throw new YouTubeNotConfiguredError();
-  const res = await fetch(
+  const res = await catalogFetch(
     `https://www.googleapis.com/youtube/v3/${path}?${new URLSearchParams({ ...params, key })}`,
-    { next: { revalidate: 60 * 60 * 24 } },
   );
   if (!res.ok) throw new Error(`YouTube API ${res.status}`);
   return (await res.json()) as T;
@@ -111,23 +111,30 @@ async function videosById(ids: string[]): Promise<CatalogTrack[]> {
 
 /** Keyless metadata via oEmbed; no duration, title parsing does the work. */
 async function oEmbedTrack(id: string): Promise<CatalogTrack | null> {
-  const res = await fetch(
+  const res = await catalogFetch(
     `https://www.youtube.com/oembed?${new URLSearchParams({
       url: `https://www.youtube.com/watch?v=${id}`,
       format: "json",
     })}`,
-    { next: { revalidate: 60 * 60 * 24 } },
   );
-  if (!res.ok) return null;
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok) throw new Error(`YouTube oEmbed ${res.status}`);
   const data = (await res.json()) as { title: string; author_name: string; thumbnail_url?: string };
-  const { title, artist } = parseYouTubeTitle(data.title, data.author_name);
+  if (typeof data?.title !== "string" || !data.title.trim()) return null;
+  const { title, artist } = parseYouTubeTitle(data.title, data.author_name ?? "");
   return { title, artist, artworkUrl: data.thumbnail_url, url: youtubeMusicUrl(id) };
 }
 
 export async function getYouTubeTrack(id: string): Promise<CatalogTrack | null> {
-  if (!apiKey()) return oEmbedTrack(id);
-  const [track] = await videosById([id]);
-  return track ?? null;
+  if (apiKey()) {
+    try {
+      const [track] = await videosById([id]);
+      if (track) return track;
+    } catch {
+      // A public video may still be available after an API quota or key failure.
+    }
+  }
+  return oEmbedTrack(id);
 }
 
 /**

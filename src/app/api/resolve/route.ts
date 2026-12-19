@@ -1,5 +1,5 @@
-import { trailingUrlParam } from "@/lib/links";
-import { resolveSong, ResolveError } from "@/lib/resolve";
+import { trailingUrlParam } from "../../../lib/links.ts";
+import { resolveSong, ResolveError } from "../../../lib/resolve.ts";
 
 /** JSON lookup used by the web page. Body: { "url": "<song link>" } */
 export async function POST(request: Request) {

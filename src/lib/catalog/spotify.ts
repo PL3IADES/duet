@@ -4,7 +4,9 @@
  * from https://developer.spotify.com/dashboard (free).
  */
 
-import type { CatalogTrack } from "./types";
+import { parseLink } from "../links.ts";
+import { catalogFetch } from "./http.ts";
+import type { CatalogTrack } from "./types.ts";
 
 interface SpotifyTrack {
   name: string;
@@ -39,20 +41,18 @@ async function appToken(): Promise<string> {
     },
     body: "grant_type=client_credentials",
     cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(4000),
   });
-  if (!res.ok) {
-    // Spotify's error body ("invalid_client", etc.) never includes the secret.
-    throw new Error(`Spotify token request failed: ${res.status} ${await res.text()}`);
-  }
+  if (!res.ok) throw new Error(`Spotify token request failed: ${res.status}`);
   const data = (await res.json()) as { access_token: string; expires_in: number };
   cachedToken = { value: data.access_token, expiresAt: Date.now() + data.expires_in * 1000 };
   return cachedToken.value;
 }
 
 async function spotify<T>(path: string): Promise<T | null> {
-  const res = await fetch(`https://api.spotify.com/v1/${path}`, {
-    headers: { authorization: `Bearer ${await appToken()}` },
-    next: { revalidate: 60 * 60 * 24 },
+  const res = await catalogFetch(`https://api.spotify.com/v1/${path}`, {
+    authorization: `Bearer ${await appToken()}`,
   });
   if (res.status === 404 || res.status === 400) return null;
   if (!res.ok) throw new Error(`Spotify API ${res.status}`);
@@ -62,8 +62,8 @@ async function spotify<T>(path: string): Promise<T | null> {
 function toTrack(t: SpotifyTrack): CatalogTrack {
   const art = [...t.album.images].sort((a, b) => a.width - b.width).find((i) => i.width >= 300);
   return {
-    title: t.name,
-    artist: t.artists.map((a) => a.name).join(", "),
+    title: t.name.trim(),
+    artist: t.artists.map((a) => a.name?.trim()).filter(Boolean).join(", "),
     album: t.album.name,
     isrc: t.external_ids?.isrc,
     durationMs: t.duration_ms,
@@ -72,9 +72,34 @@ function toTrack(t: SpotifyTrack): CatalogTrack {
   };
 }
 
-export async function getSpotifyTrack(id: string, market = "US") {
-  const t = await spotify<SpotifyTrack>(`tracks/${encodeURIComponent(id)}?market=${market}`);
-  return t ? toTrack(t) : null;
+// Spotify oEmbed generally provides just a title and thumbnail. Leave an
+// unknown artist blank so the resolver cannot turn a title into a guessed match.
+async function oEmbedTrack(id: string): Promise<CatalogTrack | null> {
+  const url = `https://open.spotify.com/track/${id}`;
+  const res = await catalogFetch(`https://open.spotify.com/oembed?${new URLSearchParams({ url })}`);
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok) throw new Error(`Spotify oEmbed ${res.status}`);
+  const data = (await res.json()) as { title?: string; author_name?: string; thumbnail_url?: string };
+  if (typeof data?.title !== "string" || !data.title.trim()) return null;
+  const author = typeof data.author_name === "string" ? data.author_name.trim() : "";
+  return {
+    title: data.title.trim(),
+    artist: author.toLowerCase() === "spotify" ? "" : author,
+    artworkUrl: typeof data.thumbnail_url === "string" && data.thumbnail_url.startsWith("https://")
+      ? data.thumbnail_url
+      : undefined,
+    url,
+  };
+}
+
+export async function getSpotifyTrack(id: string, market = "US"): Promise<CatalogTrack | null> {
+  try {
+    const t = await spotify<SpotifyTrack>(`tracks/${encodeURIComponent(id)}?market=${market}`);
+    if (t && parseLink(t.external_urls.spotify)?.service === "spotify") return toTrack(t);
+  } catch {
+    // A missing token, rate limit or API outage can still leave oEmbed usable.
+  }
+  return oEmbedTrack(id);
 }
 
 export async function searchSpotify(title: string, artist: string, market = "US") {
@@ -83,5 +108,7 @@ export async function searchSpotify(title: string, artist: string, market = "US"
   const data = await spotify<{ tracks: { items: SpotifyTrack[] } }>(
     `search?${new URLSearchParams({ q, type: "track", limit: "10", market })}`,
   );
-  return data?.tracks.items.map(toTrack) ?? [];
+  return data?.tracks.items
+    .filter((track) => parseLink(track.external_urls.spotify)?.service === "spotify")
+    .map(toTrack) ?? [];
 }

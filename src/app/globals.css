@@ -1,26 +1,50 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@font-face {
+  font-family: "DM Sans";
+  src: url("/art/dm-400.woff") format("woff");
+  font-weight: 400;
+  font-display: swap;
 }
-
+@font-face {
+  font-family: "DM Sans";
+  src: url("/art/dm-700.woff") format("woff");
+  font-weight: 600 900;
+  font-display: swap;
+}
+:root {
+  --background: #faf9f6;
+  --foreground: #171715;
+  --line: #deded8;
+  --surface: #fff;
+  --subtle: #eeede9;
+  --muted: #65645e;
+  --accent: #db342b;
+  --type: "DM Sans", system-ui, sans-serif;
+  color-scheme: light;
+}
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--type);
 }
-
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --background: #161616;
+    --foreground: #faf9f6;
+    --line: #424240;
+    --surface: #202020;
+    --subtle: #2d2d2c;
+    --muted: #bdbbb8;
+    --accent: #ff8f80;
+    color-scheme: dark;
   }
 }
-
 body {
+  margin: 0;
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-family: var(--type);
 }
+button, a { -webkit-tap-highlight-color: transparent; }
+button:enabled { cursor: pointer; }

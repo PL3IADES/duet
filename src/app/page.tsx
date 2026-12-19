@@ -1,4 +1,6 @@
 import { Suspense } from "react";
+import { findShare } from "@/lib/sharing";
+import { pickByUrl } from "@/lib/picks";
 import { findLink } from "@/lib/links";
 import { resolveSong, ResolveError, type ResolvedSong } from "@/lib/resolve";
 import { Converter } from "./converter";
@@ -27,6 +29,9 @@ async function SharedSong({ searchParams }: Pick<PageProps<"/">, "searchParams">
 
   if (!shared) return <Converter />;
 
+  const duet = findShare(shared);
+  if (duet) return <Converter initialSong={duet.song} initialNote={duet.note} />;
+
   const link = findLink(shared);
   if (!link) {
     return <Converter initialError="That share didn't include a Spotify, Apple Music or YouTube Music song link." />;
@@ -35,7 +40,7 @@ async function SharedSong({ searchParams }: Pick<PageProps<"/">, "searchParams">
   let song: ResolvedSong | null = null;
   let error: string | null = null;
   try {
-    song = await resolveSong(link);
+    song = pickByUrl(link) ?? await resolveSong(link);
   } catch (err) {
     error = err instanceof ResolveError ? err.message : "Something went wrong.";
     if (!(err instanceof ResolveError)) console.error(err);

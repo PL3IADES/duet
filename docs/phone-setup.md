@@ -1,72 +1,44 @@
-# Using Duet on your phone
+# Share music from your phone
 
-Replace `https://YOUR-DUET.vercel.app` with your Duet address.
+Open Duet in your browser. From Spotify, Apple Music or YouTube Music, choose **Share → Copy Link** on a song. Paste the link into Duet and choose your friend’s music app.
 
-## 1. Add Duet to your home screen
+## Add Duet to your home screen
 
-- **iPhone (Safari):** open your Duet address → **Share** → **Add to Home Screen**.
-- **Android (Chrome):** open your Duet address → **⋮** → **Add to Home screen** (or **Install app**).
+- In Safari on iPhone, choose **Share → Add to Home Screen**.
+- In Chrome on Android, choose **⋮ → Add to home screen → Install** if available.
 
-Duet then opens full screen with its own icon. Each phone remembers its own
-direction (Spotify → Apple Music or the reverse).
+On Android browsers that support installed share targets, pick **Share → More → Duet** in your music app. Duet looks up the song automatically. If Duet is missing from the menu, use **Copy Link** and paste it into Duet.
 
-The quickest everyday flow: in your music app tap **Share → Copy Link**, open
-Duet, and tap **Paste**. Duet replaces whatever was in the box with the
-copied link and converts it straight away.
+## Send from the iPhone share sheet
 
-## 2. Android: share straight from Spotify or Apple Music
+Open `/iphone` at your Duet address on the iPhone you’re setting up. Pick your friend’s app. If an install button appears, tap it and review the shortcut in Shortcuts. Otherwise, follow the steps below. The guide fills in the address and gives you buttons to copy each value.
 
-Once Duet is installed (step 1), it appears in Android's share menu:
+| Recipient’s app | Guide | Domain to check | Optional iCloud link variable |
+| --- | --- | --- | --- |
+| Spotify | `/iphone?to=spotify` | `open.spotify.com` | `SHORTCUT_LINK_SPOTIFY` |
+| Apple Music | `/iphone?to=apple` | `music.apple.com` | `SHORTCUT_LINK_APPLE` |
+| YouTube Music | `/iphone?to=youtube` | `music.youtube.com` | `SHORTCUT_LINK_YOUTUBE` |
 
-1. In Spotify, tap **⋯** on a song → **Share** → **More** → **Duet**.
-2. Duet opens with the song already converted. Tap **Share…** to send it.
+### Build a shortcut
 
-## 3. iPhone: a Shortcut in the share sheet
+This example sends a Spotify link. For another app, use the corresponding name, `to` value and domain in the table.
 
-iPhones don't let websites appear in the share menu, so an Apple Shortcut
-does the job. It takes about two minutes to build.
+1. Open **Shortcuts**, tap **+** and name the shortcut **Send as Spotify link**.
+2. Open **Details**, turn on **Show in Share Sheet**, then set the input to **URLs** from **Share Sheet**. To accept copied links when running the shortcut directly, set **If there’s no input** to **Get Clipboard**.
+3. Add **Get Contents of URL**. Replace the example host with your Duet host and paste `https://YOUR-DUET.vercel.app/api/resolve?to=spotify&url=`. Insert the **Shortcut Input** variable directly after the final equals sign.
+4. Add **If** and set the condition to **Contents of URL** contains `open.spotify.com`. Inside **If**, add **Share** with **Contents of URL**. Under **Otherwise**, add **Show Alert** with **Contents of URL** so you can read any error message.
+5. Open a song in Apple Music or YouTube Music. Choose **Share → Send as Spotify link**, then select the recipient.
 
-**Easiest:** open `https://YOUR-DUET.vercel.app/iphone` on the iPhone. It walks
-through each step with copy buttons for everything you need to type, and
-fills in your Duet address automatically.
+If Duet can only provide a YouTube Music search link, the recipient can select the track from the results.
 
-**One-tap install for others:** once the Shortcut works, long-press it →
-**Share** → **Copy iCloud Link**. Set that link as `SHORTCUT_LINK_SPOTIFY`
-(or `SHORTCUT_LINK_APPLE` for the reverse Shortcut) in your hosting
-environment variables and redeploy. The `/iphone` page then shows an
-**Add Shortcut** button.
+### Preview a song in Duet first
 
-The steps below are the same as on that page.
+To choose your destination each time, create a second shortcut called **Open in Duet** with the same share sheet settings. Add **URL Encode** for **Shortcut Input**. Add a **URL** action with `https://YOUR-DUET.vercel.app/?url=` followed by the **URL Encoded Text** variable, then add **Open URLs**.
 
-### "Send as Spotify link" (for Apple Music listeners)
+### Offer a shortcut to other people
 
-1. Open **Shortcuts** → **+** to make a new Shortcut. Name it **Send as Spotify link**.
-2. Tap the **ⓘ** (details) button → turn on **Show in Share Sheet**.
-3. At the top, set it to **Receive URLs** from **Share Sheet**.
-   Under "If there's no input", choose **Get Clipboard**.
-4. Add **Get Contents of URL** and type this URL, inserting the
-   **Shortcut Input** variable at the end (it doesn't need encoding):
-   ```
-   https://YOUR-DUET.vercel.app/api/resolve?to=spotify&url=[Shortcut Input]
-   ```
-5. Add **If** → *Contents of URL* **contains** `open.spotify.com`:
-   - inside **If**: add **Share** → *Contents of URL*
-   - inside **Otherwise**: add **Show Alert** → *Contents of URL* (Duet's error message)
+Open your tested shortcut in the editor and use **Share → Copy iCloud Link**. You can send this link directly. If you host Duet, put the link in the matching environment variable above and redeploy. The guide accepts links of the form `https://www.icloud.com/shortcuts/<id>`.
 
-To use it, in Apple Music tap **⋯** → **Share** → **Send as Spotify link**,
-then pick Messages or whoever you're sending to.
+## Use a script
 
-### Other versions
-
-- **Send as Apple Music link** (for Spotify listeners on iPhone): same steps,
-  with `to=apple` in the URL and `music.apple.com` in the **If** check.
-- **Open in Duet** (to see the song first): add **URL Encode** on
-  **Shortcut Input**, then **URL** →
-  `https://YOUR-DUET.vercel.app/?url=[URL Encoded Text]`, then **Open URLs**.
-
-## For script writers
-
-`GET /api/resolve?to=spotify|apple&url=<song link>` responds with just the
-converted link as plain text, or an error sentence with a 4xx/5xx status.
-When `url` is the last parameter it doesn't need to be URL-encoded.
-Leave out `to` to convert to whichever service the link didn't come from.
+`GET /api/resolve?to=spotify|apple|youtube&url=<song link>` returns a plain text link on success or an error message with a 4xx or 5xx status. Encode the song link as a query value, or leave it unencoded when `url` is last. If you omit `to`, Spotify tracks default to Apple Music, and Apple Music or YouTube Music tracks default to Spotify.

@@ -3,17 +3,12 @@
  * all three services.
  */
 
-import { isSpotifyShortLink, parseLink } from "./links";
-import { bestMatch } from "./match";
-import { getAppleTrack, searchApple } from "./catalog/apple";
-import { getSpotifyTrack, searchSpotify, SpotifyNotConfiguredError } from "./catalog/spotify";
-import {
-  getYouTubeTrack,
-  searchYouTube,
-  youtubeMusicSearchUrl,
-  YouTubeNotConfiguredError,
-} from "./catalog/youtube";
-import type { CatalogTrack } from "./catalog/types";
+import { isSpotifyShortLink, parseLink, type ParsedLink } from "./links.ts";
+import { bestMatch } from "./match.ts";
+import { getAppleTrack, searchApple } from "./catalog/apple.ts";
+import { getSpotifyTrack, searchSpotify } from "./catalog/spotify.ts";
+import { getYouTubeTrack, searchYouTube, youtubeMusicSearchUrl } from "./catalog/youtube.ts";
+import type { CatalogTrack } from "./catalog/types.ts";
 
 export type ServiceId = "spotify" | "apple" | "youtube";
 
@@ -36,18 +31,45 @@ export class ResolveError extends Error {
   }
 }
 
-/**
- * Expand https://spotify.link/… to the open.spotify.com track link. Only
- * spotify.link URLs are ever fetched here, so this can't be used to make the
- * server request arbitrary addresses.
- */
-async function expandSpotifyShortLink(input: string): Promise<string | null> {
+/** Some short links return a script instead of a Location header. Read at most 128 KiB. */
+async function embeddedTrack(response: Response): Promise<ParsedLink | null> {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const decoder = new TextDecoder();
+  let html = "";
+  let remaining = 128 * 1024;
+  try {
+    while (remaining > 0) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      html += decoder.decode(value.subarray(0, remaining), { stream: true });
+      remaining -= value.length;
+    }
+    const url = html.match(/https:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/[A-Za-z0-9]{22}\b/);
+    return url ? parseLink(url[0]) : null;
+  } finally {
+    await reader.cancel();
+  }
+}
+
+/** Only request HTTPS spotify.link paths. Validate each hop before following it. */
+async function expandSpotifyShortLink(input: string): Promise<ParsedLink | null> {
   if (!isSpotifyShortLink(input)) return null;
-  const res = await fetch(input.trim(), { redirect: "follow", cache: "no-store" });
-  if (parseLink(res.url)) return res.url;
-  // Some short links answer with a page that redirects via script instead.
-  const html = await res.text();
-  return html.match(/https:\/\/open\.spotify\.com\/track\/[A-Za-z0-9]{22}/)?.[0] ?? null;
+  const signal = AbortSignal.timeout(4000);
+  let current = new URL(input);
+  for (let hop = 0; hop < 3; hop++) {
+    const url = "https://spotify.link" + current.pathname;
+    const res = await fetch(url, { redirect: "manual", cache: "no-store", signal });
+    if (res.ok) return embeddedTrack(res);
+    await res.body?.cancel();
+    const location = res.headers.get("location");
+    if (res.status < 300 || res.status >= 400 || !location) return null;
+    current = new URL(location, url);
+    const destination = parseLink(current.href);
+    if (destination?.service === "spotify") return destination;
+    if (!isSpotifyShortLink(current.href)) return null;
+  }
+  return null;
 }
 
 const SERVICE_NAMES: Record<ServiceId, string> = {
@@ -56,64 +78,58 @@ const SERVICE_NAMES: Record<ServiceId, string> = {
   youtube: "YouTube Music",
 };
 
-/** A failed lookup for a *target* service shouldn't sink the whole result. */
-async function attempt<T>(fn: () => Promise<T>): Promise<T | null> {
+/** Only attempt a catalog match when we know both the title and the artist. */
+async function match(
+  source: CatalogTrack,
+  search: (title: string, artist: string) => Promise<CatalogTrack[]>,
+): Promise<CatalogTrack | null> {
+  if (!source.artist.trim()) return null;
   try {
-    return await fn();
+    return bestMatch(source, await search(source.title, source.artist));
   } catch {
+    // Failure of one target must leave the source and other destinations usable.
     return null;
   }
 }
 
 export async function resolveSong(input: string): Promise<ResolvedSong> {
-  const link = parseLink(input) ?? parseLink((await expandSpotifyShortLink(input)) ?? "");
+  let link: ParsedLink | null;
+  try {
+    link = parseLink(input) ?? await expandSpotifyShortLink(input);
+  } catch {
+    throw new ResolveError("Couldn't open this Spotify link. Try the full track URL.", 502);
+  }
   if (!link) {
     throw new ResolveError("Paste a link to a song on Spotify, Apple Music or YouTube Music.", 400);
   }
 
+  let source: CatalogTrack | null;
   try {
-    const source: CatalogTrack | null =
-      link.service === "spotify"
-        ? await getSpotifyTrack(link.id)
-        : link.service === "apple"
-          ? await getAppleTrack(link.id, link.country)
-          : await getYouTubeTrack(link.id);
-    if (!source) {
-      throw new ResolveError(`Couldn't find that song on ${SERVICE_NAMES[link.service]}.`, 404);
-    }
-
-    const [spotify, apple, youtube] = await Promise.all([
-      link.service === "spotify"
-        ? source
-        : attempt(async () => bestMatch(source, await searchSpotify(source.title, source.artist))),
-      link.service === "apple"
-        ? source
-        : attempt(async () => bestMatch(source, await searchApple(source.title, source.artist))),
-      link.service === "youtube"
-        ? source
-        : attempt(async () => {
-            try {
-              return bestMatch(source, await searchYouTube(source.title, source.artist));
-            } catch (err) {
-              if (!(err instanceof YouTubeNotConfiguredError)) throw err;
-              // No API key: link to a YouTube Music search for the song
-              // instead of an exact track.
-              return { ...source, url: youtubeMusicSearchUrl(source.title, source.artist) };
-            }
-          }),
-    ]);
-
-    return {
-      source: link.service,
-      title: source.title,
-      artist: source.artist,
-      artworkUrl: source.artworkUrl ?? spotify?.artworkUrl ?? apple?.artworkUrl ?? youtube?.artworkUrl,
-      spotifyUrl: spotify?.url,
-      appleMusicUrl: apple?.url,
-      youtubeMusicUrl: youtube?.url,
-    };
-  } catch (err) {
-    if (err instanceof SpotifyNotConfiguredError) throw new ResolveError(err.message, 503);
-    throw err;
+    source = link.service === "spotify"
+      ? await getSpotifyTrack(link.id)
+      : link.service === "apple"
+        ? await getAppleTrack(link.id, link.country)
+        : await getYouTubeTrack(link.id);
+  } catch {
+    throw new ResolveError(`Couldn't reach ${SERVICE_NAMES[link.service]}. Please try again.`, 502);
   }
+  if (!source?.title.trim()) {
+    throw new ResolveError(`Couldn't find that song on ${SERVICE_NAMES[link.service]}.`, 404);
+  }
+
+  const [spotify, apple, youtube] = await Promise.all([
+    link.service === "spotify" ? source : match(source, searchSpotify),
+    link.service === "apple" ? source : match(source, searchApple),
+    link.service === "youtube" ? source : match(source, searchYouTube),
+  ]);
+
+  return {
+    source: link.service,
+    title: source.title,
+    artist: source.artist,
+    artworkUrl: source.artworkUrl ?? spotify?.artworkUrl ?? apple?.artworkUrl ?? youtube?.artworkUrl,
+    spotifyUrl: spotify?.url,
+    appleMusicUrl: apple?.url,
+    youtubeMusicUrl: youtube?.url ?? youtubeMusicSearchUrl(source.title, source.artist),
+  };
 }

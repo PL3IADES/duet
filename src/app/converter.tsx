@@ -1,138 +1,295 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { findLink, parseLink } from "@/lib/links";
-import type { ResolvedSong } from "@/lib/resolve";
-import { SERVICES, useBrowserValue, type Service } from "./device";
+import { pickByUrl, picks, type Song } from "@/lib/picks";
+import { core, extra, findShare, names, readShare, sameSong } from "@/lib/sharing";
+import type { CatalogTrack } from "@/lib/catalog/types";
+import { saveDirection, useDirection } from "./device";
+import { clearHistory, useShelf } from "./library";
+import { Icon, Logo, Wordmark } from "./icons";
+import { Artwork, Save, Sheet, SongSheet } from "./song-sheet";
 
-const ORDER: Service[] = ["spotify", "apple", "youtube"];
-const urlFor = (song: ResolvedSong, s: Service) =>
-  s === "spotify" ? song.spotifyUrl : s === "apple" ? song.appleMusicUrl : song.youtubeMusicUrl;
-const isSearchLink = (url: string) => url.includes("music.youtube.com/search");
-
+const tabs = { Home: "House", Saved: "Heart", History: "History" } as const;
+type Tab = keyof typeof tabs;
+type View = "services" | "settings" | "clear" | { song: Song; incoming?: string } | null;
+type Result = { term: string; tracks: CatalogTrack[]; offline: boolean };
 interface ConverterProps {
   initialUrl?: string;
-  initialSong?: ResolvedSong | null;
+  initialNote?: string;
+  initialSong?: Song | null;
   initialError?: string | null;
 }
 
-export function Converter({ initialUrl = "", initialSong = null, initialError = null }: ConverterProps) {
-  const [url, setUrl] = useState(initialUrl);
-  const [song, setSong] = useState<ResolvedSong | null>(initialSong);
-  const [error, setError] = useState<string | null>(initialError);
-  const [loading, setLoading] = useState(false);
-  const [copied, setCopied] = useState<Service | null>(null);
-  const canShare = useBrowserValue(() => "share" in navigator, false);
-  const detected = parseLink(url)?.service;
+function subscribeHash(change: () => void) {
+  window.addEventListener("hashchange", change);
+  return () => window.removeEventListener("hashchange", change);
+}
 
-  function clearResult() { setError(null); setSong(null); setCopied(null); }
+function localResults(term: string) {
+  const words = term.toLowerCase().split(/\s+/);
+  return picks.filter(p => words.every(w => (p.title + " " + p.artist).toLowerCase().includes(w)))
+    .map(p => ({ ...p, url: p.spotifyUrl! }));
+}
 
-  async function pasteFromClipboard() {
-    clearResult(); setUrl("");
-    let text: string;
-    try { text = await navigator.clipboard.readText(); }
-    catch { setError("Couldn't read your clipboard. Long-press the box and paste instead."); return; }
-    const link = findLink(text);
-    if (!link) { setError("Your clipboard doesn't have a Spotify, Apple Music or YouTube Music song link."); return; }
-    setUrl(link); convert(link);
+export function Converter({ initialUrl = "", initialSong = null, initialNote, initialError = null }: ConverterProps) {
+  const [tab, setTab] = useState<Tab>("Home");
+  const [view, setView] = useState<View>(initialSong ? { song: initialSong, incoming: initialNote } : null);
+  const [query, setQuery] = useState(initialUrl);
+  const [error, setError] = useState(initialError);
+  const [result, setResult] = useState<Result | null>(null);
+  const [pending, setPending] = useState("");
+  const request = useRef<AbortController | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const rail = useRef<HTMLDivElement>(null);
+  const preferred = useDirection();
+  const saved = useShelf("saved");
+  const history = useShelf("history");
+  const hash = useSyncExternalStore(subscribeHash, () => location.hash, () => "");
+  const incoming = readShare(hash);
+  const current: View = incoming ? { song: incoming.song, incoming: incoming.note } : view;
+  const selected = typeof current === "object" ? current : null;
+  const isSaved = (song: Song) => saved.some(s => sameSong(song, s));
+  const invalid = hash.startsWith("#play?") && !incoming;
+
+  useEffect(() => () => {
+    request.current?.abort();
+    request.current = null;
+  }, []);
+
+  function cancelRequest() {
+    request.current?.abort();
+    request.current = null;
+    setPending("");
   }
 
-  async function convert(link: string) {
-    clearResult(); setLoading(true);
+  function reset() {
+    cancelRequest(); setResult(null); setError(null);
+  }
+  function dismissLink() {
+    if (hash || initialUrl || initialError || initialNote !== undefined) {
+      window.history.replaceState(window.history.state, "", location.pathname);
+      window.dispatchEvent(new Event("hashchange"));
+    }
+  }
+  function close() {
+    setView(null);
+    dismissLink();
+    if (selected && !result) setQuery("");
+  }
+  function navigate(next: Tab) {
+    reset(); close(); setQuery(""); setTab(next);
+    window.scrollTo({ top: 0 });
+  }
+  function openSong(song: Song) {
+    cancelRequest(); setError(null); setView({ song });
+  }
+
+  async function submit(raw: string, chosen?: CatalogTrack) {
+    const term = raw.trim();
+    if (!chosen) reset();
+    setError(null);
+    if (!term) { input.current?.focus(); setError("Enter a song, artist or music link."); return; }
+    const shared = findShare(term);
+    if (shared) { setView({ song: shared.song, incoming: shared.note }); return; }
+    const link = findLink(term) ?? (parseLink(term) ? term : null);
+    const pick = link && pickByUrl(link);
+    if (pick) { openSong(pick); return; }
+    if (!link && (/https?:\/\/|^spotify:/i.test(term) || term.length > 200)) {
+      setError("Use a track link from Spotify, Apple Music or YouTube, or search by title and artist.");
+      return;
+    }
+    cancelRequest();
+    const controller = new AbortController();
+    request.current = controller;
+    const signal = controller.signal;
+    setPending(link ? "Finding this song…" : "Searching…");
+    const local = link ? [] : localResults(term);
+    if (local.length) setResult({term, tracks: local, offline: false});
+    const timeout = window.setTimeout(() => controller.abort(), 20000);
     try {
-      const res = await fetch("/api/resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: link }) });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Something went wrong.");
-      setSong(data);
-    } catch (err) { setError(err instanceof Error ? err.message : "Something went wrong."); }
-    finally { setLoading(false); }
+      const response = link ? await fetch("/api/resolve", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url: link }), signal,
+      }) : await fetch("/api/search?q=" + encodeURIComponent(term), { signal });
+      const data = await response.json();
+      if (request.current !== controller) return;
+      if (!response.ok) {
+        if (!link || chosen) throw new Error("Unavailable");
+        setError(data.error || "Unable to look up that track.");
+      } else if (link) {
+        openSong(data as Song);
+      } else {
+        const tracks: CatalogTrack[] = data.tracks;
+        const unique = tracks.filter(t => !local.some(p => p.title.toLowerCase() === t.title.toLowerCase()
+          && p.artist.toLowerCase() === t.artist.toLowerCase()));
+        setResult({term, tracks: [...local, ...unique].slice(0, 10), offline: false});
+      }
+    } catch {
+      if (request.current !== controller) return;
+      if (!link) setResult({term, tracks: local, offline: true});
+      else if (chosen) {
+        openSong({ title: chosen.title, artist: chosen.artist, artworkUrl: chosen.artworkUrl,
+          source: "apple", appleMusicUrl: chosen.url });
+      } else setError("Couldn’t reach the music service. Check your connection and try again.");
+    } finally {
+      window.clearTimeout(timeout);
+      if (request.current === controller) { request.current = null; setPending(""); }
+    }
   }
 
-  async function copy(s: Service) {
-    const target = song && urlFor(song, s); if (!target) return;
-    await navigator.clipboard.writeText(target); setCopied(s);
+  async function paste() {
+    try {
+      const clip = await navigator.clipboard.readText();
+      setQuery(clip); submit(clip);
+    } catch {
+      input.current?.focus();
+      setError("Paste the link into the search box to continue.");
+    }
   }
-  async function share(s: Service) {
-    const target = song && urlFor(song, s); if (!target || !song) return;
-    try { await navigator.share({ title: `${song.title} by ${song.artist}`, url: target }); } catch {}
+  function settings(panel: "services" | "settings") {
+    cancelRequest();
+    setView(panel);
   }
 
-  return (
-    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-8 px-6 py-16">
-      <header>
-        <h1 className="text-3xl font-semibold tracking-tight">Duet</h1>
-        <p className="mt-2 text-neutral-500">Paste a song link — get it on Spotify, Apple Music and YouTube Music.</p>
-      </header>
+  function slide(direction: number) {
+    const el = rail.current!;
+    const end = el.scrollWidth - el.clientWidth;
+    const step = el.children[1].getBoundingClientRect().left - el.children[0].getBoundingClientRect().left;
+    const left = direction > 0 && el.scrollLeft >= end - 2 ? 0 :
+      direction < 0 && el.scrollLeft <= 2 ? end : el.scrollLeft + step * direction;
+    el.scrollTo({ left, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }
 
-      <form onSubmit={(e) => { e.preventDefault(); convert(url); }} className="flex flex-col gap-3">
-        <label htmlFor="song-url" className="sr-only">Song link</label>
-        <div className="relative">
-          <input id="song-url" type="url" required value={url} onChange={(e) => setUrl(e.target.value)}
-            placeholder="Paste a Spotify, Apple Music or YouTube Music link…"
-            className="w-full rounded-lg border border-neutral-300 bg-transparent py-3 pl-4 pr-20 outline-none focus:border-neutral-500 dark:border-neutral-700" />
-          <button type="button" onClick={pasteFromClipboard} disabled={loading}
-            className="absolute inset-y-1.5 right-1.5 rounded-md bg-neutral-100 px-3 text-sm font-medium hover:bg-neutral-200 disabled:opacity-50 dark:bg-neutral-800 dark:hover:bg-neutral-700">Paste</button>
-        </div>
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-neutral-500" aria-live="polite">
-            {detected ? <>Detected: <span className="font-medium text-foreground">{SERVICES[detected].name}</span></> : "Any of the three services works."}
-          </p>
-          <button type="submit" disabled={loading} className="rounded-lg bg-foreground px-5 py-2.5 font-medium text-background disabled:opacity-50">
-            {loading ? "Finding…" : "Convert"}
-          </button>
-        </div>
-      </form>
+  function card(song: Song) {
+    return <article className="track-card" key={song.spotifyUrl || song.appleMusicUrl || song.youtubeMusicUrl}>
+      <button className="pick" onClick={() => openSong(song)} aria-label={"Share " + song.title + " by " + song.artist}>
+        <Artwork song={song} />
+        <span className="card-label"><strong title={song.title}>{song.title}</strong>
+          <span>{song.artist || names[song.source]}</span></span>
+        <span className="float-link"><Icon name="ArrowUpRight" size={22} /></span>
+      </button>
+      <Save song={song} saved={tab === "Saved" || isSaved(song)} />
+    </article>;
+  }
+  const collection = tab === "Saved" ? saved : history;
 
-      {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}
-
-      {song && (
-        <section className="flex flex-col gap-4">
-          <div className="flex items-center gap-4">
-            {song.artworkUrl && (
-              // eslint-disable-next-line @next/next/no-img-element -- remote artwork from many CDNs
-              <img src={song.artworkUrl} alt="" className="h-20 w-20 rounded-md object-cover" />
-            )}
-            <div className="min-w-0">
-              <p className="truncate font-medium">{song.title}</p>
-              <p className="truncate text-neutral-500">{song.artist}</p>
-              <p className="mt-1 text-sm text-neutral-500">From {SERVICES[song.source].name}</p>
+  return <div className="duet">
+    <header className="bar">
+      <button className="wordmark" aria-label="Duet home" onClick={() => navigate("Home")}><Wordmark /></button>
+      <nav aria-label="Main">
+        {(Object.keys(tabs) as Tab[]).map(t =>
+          <button key={t} onClick={() => navigate(t)} aria-current={tab === t ? "page" : undefined}>
+            <Icon name={tabs[t]} size={18} /> {t}
+          </button>)}
+      </nav>
+      <div className="controls">
+        <button className="service-pill" aria-haspopup="dialog" onClick={() => settings("services")}
+          aria-label={"Preferred music app, " + names[preferred]}>
+          <Logo service={preferred} size={21} /> <span>{names[preferred]}</span> <Icon name="ChevronDown" size={16} />
+        </button>
+        <button className="round" aria-label="Settings" onClick={() => settings("settings")}>
+          <Icon name="SlidersHorizontal" size={19} />
+        </button>
+      </div>
+    </header>
+    <main>
+      {tab === "Home" ? <>
+        <section className="hero">
+          <div className="hero-copy">
+            <h1>Share a song<svg aria-hidden="true" viewBox="0 0 42 44" fill="none" stroke="#f2472a" strokeWidth="5.5" strokeLinecap="round"><path d="m5 18 5-14m6 20L32 11m-10 24 16-2"/></svg></h1>
+            <p>One link, no matter where they listen.</p>
+            <form className="search-box" role="search" onSubmit={e => { e.preventDefault(); submit(query); }}>
+              <Icon name="Search" size={23} />
+              <input ref={input} type="search" maxLength={4096} aria-label="Search songs or paste a link"
+                placeholder="Search or paste a song link" autoComplete="off" spellCheck={false} enterKeyHint="search"
+                value={query} onChange={e => { reset(); dismissLink(); setQuery(e.target.value); }} />
+              <button className="round paste" title="Paste from clipboard" aria-label="Paste from clipboard" type="button" onClick={paste}>
+                <Icon name="Clipboard" size={19} />
+              </button>
+              <button className="round submit" aria-label="Find song" type="submit" disabled={!!pending}>
+                <Icon name={pending ? "LoaderCircle" : "ArrowRight"} size={24} />
+              </button>
+            </form>
+            <button className="providers" onClick={() => settings("services")} aria-label="Supported music services">
+              <span>Works with</span>
+              {core.map(service => <Logo key={service} service={service} size={23} />)}
+              <span>+ 4 more</span>
+            </button>
+          </div>
+        </section>
+        {(error || invalid) && <div role="alert" className="error">
+          <span>{error || "That Duet link is incomplete. Ask the sender for a fresh link."}</span>
+          <button className="round" aria-label="Dismiss" onClick={() => { setError(null); dismissLink(); }}><Icon name="X" /></button>
+        </div>}
+        {pending && <p className="pending" role="status">{pending}</p>}
+        {result && <section aria-label="Results" className="results">
+          <div className="heading"><h2>Results for “{result.term}”</h2>
+            <button className="round" aria-label="Close results" onClick={() => {reset(); setQuery("");}}><Icon name="X" /></button></div>
+          {result.offline && <p role="status">Catalog search is unavailable. You can still search Duet picks or paste a link.</p>}
+          {!result.tracks.length && !result.offline && <p role="status">No songs found. Try an artist name or a track link.</p>}
+          {result.tracks.map(track => <button key={track.url} className="result-row" onClick={() => submit(track.url, track)}>
+            <Artwork song={track} />
+            <span><strong>{track.title}</strong><span>{[track.artist, track.album].filter(Boolean).join(" · ")}</span></span>
+            <Icon name="ArrowRight" />
+          </button>)}
+        </section>}
+        <section aria-label="Duet picks">
+          <div className="heading">
+            <h2>Duet picks</h2>
+            <div className="controls">
+              <button className="round" aria-label="Previous picks" onClick={() => slide(-1)}><Icon name="ChevronLeft" /></button>
+              <button className="round" aria-label="Next picks" onClick={() => slide(1)}><Icon name="ChevronRight" /></button>
             </div>
           </div>
-
-          <ul className="flex flex-col gap-3">
-            {ORDER.map((s) => {
-              const target = urlFor(song, s);
-              const isSource = s === song.source;
-              return (
-                <li key={s} className="rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h2 className="font-medium">{SERVICES[s].name}</h2>
-                    {isSource && <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500 dark:bg-neutral-800">original</span>}
-                    {target && isSearchLink(target) && <span className="text-xs text-neutral-500">search link</span>}
-                  </div>
-                  {target ? (
-                    <>
-                      <p className="mt-1 truncate text-sm text-neutral-500">{target}</p>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <a href={target} target="_blank" rel="noopener noreferrer" className="flex-1 rounded-lg bg-foreground px-4 py-2.5 text-center text-sm font-medium text-background">Open</a>
-                        <button onClick={() => copy(s)} className="flex-1 rounded-lg border border-neutral-300 px-4 py-2.5 text-sm dark:border-neutral-700">{copied === s ? "Copied!" : "Copy link"}</button>
-                        {canShare && <button onClick={() => share(s)} className="rounded-lg border border-neutral-300 px-4 py-2.5 text-sm dark:border-neutral-700">Share…</button>}
-                      </div>
-                    </>
-                  ) : (
-                    <p className="mt-1 text-sm text-neutral-500">Couldn&apos;t find this song on {SERVICES[s].name}.</p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          <div className="picks" ref={rail}>{picks.map(card)}</div>
         </section>
-      )}
-
-      <footer className="mt-auto pt-8 text-center text-sm text-neutral-500">
-        <Link href="/iphone" className="underline underline-offset-4">On iPhone? Send songs straight from the share sheet →</Link>
-      </footer>
+        {!!history.length && <section><div className="heading"><h2>Recently shared</h2>
+          <button className="link-btn" onClick={() => navigate("History")}>See all <Icon name="ArrowRight" size={17} /></button>
+        </div><div className="song-grid">{history.slice(0,5).map(card)}</div></section>}
+      </> : <section className="collection">
+        <div className="heading"><h1>{tab === "Saved" ? "Saved songs" : "Share history"}</h1>
+          {tab === "History" && !!history.length &&
+            <button className="link-btn" onClick={() => setView("clear")}><Icon name="Trash2" size={17} /> Clear history</button>}
+        </div>
+        {collection.length ? <div className="song-grid">{collection.map(card)}</div>
+          : <div className="empty"><Icon name={tabs[tab]} size={38} />
+            <h2>{tab === "Saved" ? "Save a song for later" : "No shares yet"}</h2>
+            <p>{tab === "Saved" ? "Tap the heart on a song to keep it on this device." : "Songs you copy or share from this device will appear here."}</p>
+            <button className="primary" onClick={() => navigate("Home")}>Find a song <Icon name="ArrowRight" /></button>
+          </div>}
+      </section>}
     </main>
-  );
+    <footer className="duet-footer">
+      <Link href="/iphone"><Icon name="Smartphone" size={17} /> iPhone shortcuts <Icon name="ArrowUpRight" size={15} /></Link>
+      <button onClick={() => settings("settings")}>Set up Duet on your phone <Icon name="ArrowRight" size={16} /></button>
+    </footer>
+    {selected && <SongSheet key={hash || selected.song.title} song={selected.song} saved={isSaved(selected.song)}
+      incoming={selected.incoming} close={close} />}
+    {current === "services" && <Sheet title="Music apps" close={close}>
+      <p className="muted">Choose which app appears first when you open a song on this device.</p>
+      {core.map(s => <button key={s} className="setting" onClick={() => { saveDirection(s); close(); }}
+        aria-pressed={preferred === s}><Logo service={s} />{names[s]}{preferred === s && <Icon name="Check" />}</button>)}
+      <p className="muted secondary-info">Paste a song link from any app above. When a match is unavailable, Duet offers a search instead.</p>
+      <h3 className="listen">Also available by search</h3>
+      <div className="extra">{extra.map(s => <div key={s}><Logo service={s} size={20} />{names[s]}</div>)}</div>
+    </Sheet>}
+    {current === "settings" && <Sheet title="Set up Duet" close={close}>
+      <button className="setting" onClick={() => settings("services")}><Logo service={preferred} />{names[preferred]} first<Icon name="ChevronRight" /></button>
+      <h3 className="listen">iPhone</h3>
+      <p className="muted">In Safari, tap Share and choose Add to Home Screen. Use a Shortcut to convert songs straight from the share sheet.</p>
+      <Link className="link-btn setup" href="/iphone">Set up a Shortcut <Icon name="ArrowRight" size={17} /></Link>
+      <h3 className="listen">Android</h3>
+      <p className="muted">In Chrome, open the menu and choose Install app or Add to Home screen. Then choose Duet when you share a song.</p>
+      <h3 className="listen">On this device</h3>
+      <p className="muted">Saved songs and the last 50 shares stay in this browser. Notes travel in the link and are left out of history.</p>
+      {!!history.length && <button className="link-btn setup" onClick={() => setView("clear")}>Clear share history</button>}
+    </Sheet>}
+    {current === "clear" && <Sheet title="Clear share history?" close={close}>
+      <p className="muted">This removes the history on this device. Your saved songs will stay.</p>
+      <div className="share-actions"><button className="secondary" onClick={close}>Cancel</button>
+        <button className="primary" onClick={() => { clearHistory(); close(); }}>Clear history</button></div>
+    </Sheet>}
+  </div>;
 }

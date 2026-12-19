@@ -20,6 +20,7 @@ export const other = (s: Service): Service =>
   s === "spotify" ? "apple" : s === "apple" ? "youtube" : "spotify";
 
 // Each device remembers its own direction: your phone and theirs can differ.
+let memoryDirection: Service = "spotify";
 const STORAGE_KEY = "duet:from";
 const listeners = new Set<() => void>();
 
@@ -39,7 +40,8 @@ export function useDirection(): Service {
   return useSyncExternalStore(
     subscribe,
     () => {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      let saved;
+      try { saved = localStorage.getItem(STORAGE_KEY); } catch { saved = memoryDirection; }
       return saved === "apple" || saved === "youtube" ? saved : "spotify";
     },
     () => "spotify",
@@ -47,7 +49,8 @@ export function useDirection(): Service {
 }
 
 export function saveDirection(next: Service) {
-  localStorage.setItem(STORAGE_KEY, next);
+  memoryDirection = next;
+  try { localStorage.setItem(STORAGE_KEY, next); } catch { /* Session only. */ }
   listeners.forEach((l) => l());
 }
 

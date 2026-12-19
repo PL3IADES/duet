@@ -1,20 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Icon, Logo } from "../icons";
 import { other, SERVICES, useBrowserValue, useDirection, type Service } from "../device";
 
 export type InstallLinks = Partial<Record<Service, string>>;
 
+const destinations = ["spotify", "apple", "youtube"] as const;
+
 export function ShortcutGuide({ installLinks }: { installLinks: InstallLinks }) {
   const from = useDirection();
   const [choice, setChoice] = useState<Service | null>(null);
-  // Default to the opposite of this phone's direction: an Apple Music
-  // listener converting to Spotify gets "Send as Spotify link".
-  const to = choice ?? other(from);
+  const requested = useBrowserValue(() => {
+    const value = new URLSearchParams(window.location.search).get("to");
+    return destinations.find((service) => service === value);
+  }, undefined);
+  const to = choice ?? requested ?? other(from);
   const target = SERVICES[to];
   const shortcutName = `Send as ${target.name} link`;
-
   const origin = useBrowserValue(() => window.location.origin, "https://your-duet.vercel.app");
   const isIphone = useBrowserValue(
     () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent)),
@@ -24,320 +28,172 @@ export function ShortcutGuide({ installLinks }: { installLinks: InstallLinks }) 
   const installLink = installLinks[to];
 
   return (
-    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-8 px-6 py-12">
-      <Link href="/" className="text-sm text-neutral-500 hover:text-foreground">
-        ← Duet
+    <main className="mx-auto w-full max-w-5xl flex-1 px-5 pt-5 pb-16 sm:px-8 sm:pt-8">
+      <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold hover:underline">
+        <Icon name="ArrowLeft" size={18} /> Back to Duet
       </Link>
 
-      <header className="flex flex-col gap-3">
-        <ShareSheetPreview name={shortcutName} />
-        <h1 className="text-3xl font-semibold tracking-tight">Send songs from the share sheet</h1>
-        <p className="text-neutral-500">
-          Set up a Shortcut once. After that, on any song tap{" "}
-          <strong className="font-medium text-foreground">Share → {shortcutName}</strong> and pick who
-          to send it to. No copying, no pasting.
-        </p>
-      </header>
+      <div className="mt-5 grid items-start gap-9 lg:mt-9 lg:grid-cols-[2fr_3fr] lg:gap-16">
+        <div className="min-w-0 space-y-6">
+          <header className="space-y-3">
+            <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">iPhone shortcuts</h1>
+            <p className="leading-relaxed text-neutral-600 dark:text-neutral-300">
+              Share a song from your music app and send a link that opens in your friend’s app.
+            </p>
+          </header>
+          <fieldset className="min-w-0">
+            <legend className="mb-3 font-semibold">Which app does your friend use?</legend>
+            <div className="grid grid-cols-3 gap-1.5">
+              {destinations.map((service) => (
+                <label key={service} className="flex cursor-pointer">
+                  <input
+                    type="radio"
+                    name="destination"
+                    value={service}
+                    checked={to === service}
+                    onChange={() => setChoice(service)}
+                    className="peer sr-only"
+                  />
+                  <span className="flex min-h-20 flex-1 flex-col items-center justify-center gap-1.5 rounded-xl border border-foreground/15 px-1 py-2 text-center text-sm leading-tight font-semibold hover:border-foreground peer-checked:border-foreground peer-checked:bg-foreground peer-checked:text-background peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2">
+                    <Logo service={service} />
+                    {SERVICES[service].name}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
-      <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium">Send links as</span>
-        <div
-          role="radiogroup"
-          aria-label="Send links as"
-          className="grid grid-cols-2 gap-1 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-900"
-        >
-          {(["spotify", "apple"] as const).map((s) => (
-            <button
-              key={s}
-              role="radio"
-              aria-checked={to === s}
-              onClick={() => setChoice(s)}
-              className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
-                to === s
-                  ? "bg-background shadow-sm"
-                  : "text-neutral-500 hover:text-foreground"
-              }`}
-            >
-              {SERVICES[s].name}
-            </button>
-          ))}
-        </div>
-        <p className="text-sm text-neutral-500">
-          Pick the service the <em>other</em> person uses.
-        </p>
-      </div>
-
-      {!isIphone && (
-        <Callout>
-          Open this page on the iPhone you&apos;re setting up, so you can copy each piece straight
-          into Shortcuts:
-          <CopyField value={`${origin}/iphone`} />
-        </Callout>
-      )}
-
-      {installLink && (
-        <section className="flex flex-col gap-3 rounded-2xl bg-foreground p-5 text-background">
-          <h2 className="text-lg font-semibold">Quickest: add the ready-made Shortcut</h2>
-          <p className="text-sm opacity-80">
-            One tap opens it in Shortcuts. Tap <strong>Add Shortcut</strong> and you&apos;re done.
-          </p>
-          <a
-            href={installLink}
-            className="rounded-xl bg-background px-4 py-3 text-center font-medium text-foreground"
-          >
-            Add “{shortcutName}”
-          </a>
-        </section>
-      )}
-
-      <section className="flex flex-col gap-5">
-        <h2 className="text-xl font-semibold tracking-tight">
-          {installLink ? "Or build it yourself" : "Build it"}{" "}
-          <span className="font-normal text-neutral-500">· about 2 minutes</span>
-        </h2>
-
-        <Step n={1} title="Create the Shortcut">
-          <p>
-            Open the <strong>Shortcuts</strong> app and tap <strong>+</strong>. Tap the name at the
-            top and call it:
-          </p>
-          <CopyField value={shortcutName} />
-        </Step>
-
-        <Step n={2} title="Put it in the share sheet">
-          <p>
-            Tap <strong>ⓘ</strong> at the bottom and turn on <strong>Show in Share Sheet</strong>.
-            Back in the editor, a block appears at the top. Set it to:
-          </p>
-          <Action tone="slate" icon="share">
-            Receive <Token>URLs</Token> from <Token>Share Sheet</Token>
-            <Sub>
-              If there&apos;s no input: <Token>Get Clipboard</Token>
-            </Sub>
-          </Action>
-        </Step>
-
-        <Step n={3} title="Ask Duet for the link">
-          <p>
-            Search for and add <strong>Get Contents of URL</strong>. Paste this into its URL field:
-          </p>
-          <CopyField value={endpoint} />
-          <p>
-            Then tap right after <code className="text-xs">url=</code> and pick{" "}
-            <Token>Shortcut Input</Token> from the bar above the keyboard.
-          </p>
-          <Action tone="blue" icon="globe">
-            Get contents of{" "}
-            <span className="whitespace-nowrap font-mono text-xs">
-              …/api/resolve?to={to}&url=
-            </span>
-            <Token>Shortcut Input</Token>
-          </Action>
-        </Step>
-
-        <Step n={4} title="Share it, or say what went wrong">
-          <p>
-            Add <strong>If</strong>. Set it to <Token>Contents of URL</Token>{" "}
-            <strong>contains</strong>:
-          </p>
-          <CopyField value={target.host} />
-          <p>
-            Drag <strong>Share</strong> inside the If, and <strong>Show Alert</strong> under
-            Otherwise. Set both to <Token>Contents of URL</Token>.
-          </p>
-          <div className="flex flex-col gap-2">
-            <Action tone="orange" icon="branch">
-              If <Token>Contents of URL</Token> contains{" "}
-              <span className="font-mono text-xs">{target.host}</span>
-            </Action>
-            <Action tone="indigo" icon="share" indent>
-              Share <Token>Contents of URL</Token>
-            </Action>
-            <Action tone="orange" icon="branch">
-              Otherwise
-            </Action>
-            <Action tone="red" icon="alert" indent>
-              Show alert <Token>Contents of URL</Token>
-            </Action>
-            <Action tone="orange" icon="branch">
-              End If
-            </Action>
+          <div className="rounded-3xl bg-[#ffc9c6] p-5 text-black">
+            <p className="mb-3 text-sm font-medium">Look for this action when you tap Share</p>
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-white px-4 py-3 text-sm font-semibold" aria-live="polite">
+              {shortcutName}
+              <span className="shrink-0"><Icon name="Share" /></span>
+            </div>
+            {to === "youtube" && (
+              <p className="mt-3 text-sm">If Duet returns a search link, your friend can pick the track in YouTube Music.</p>
+            )}
           </div>
-          <p className="text-neutral-500">
-            The alert shows Duet&apos;s message, like “Couldn&apos;t find this song on{" "}
-            {target.name}”, instead of sending a broken link.
-          </p>
-        </Step>
 
-        <Step n={5} title="Try it" last>
-          <ol className="flex list-decimal flex-col gap-1 pl-5">
-            <li>
-              In {SERVICES[other(to)].name}, tap <strong>⋯</strong> on any song →{" "}
-              <strong>Share</strong>.
-            </li>
-            <li>
-              Scroll to <strong>{shortcutName}</strong> and tap it.
-            </li>
-            <li>Pick Messages and your person. Done.</li>
+          {!isIphone && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Open this guide on your iPhone</p>
+              <CopyField key={to} label="guide link" value={`${origin}/iphone?to=${to}`} />
+            </div>
+          )}
+          {installLink && (
+            <a href={installLink} className="block rounded-full bg-foreground px-5 py-3 text-center font-semibold text-background hover:opacity-80">
+              Add {target.name} shortcut
+            </a>
+          )}
+        </div>
+
+        <section className="min-w-0">
+          <h2 className="mb-6 text-2xl font-bold tracking-tight">
+            {installLink ? "Or build it yourself" : "Set up your shortcut"}
+          </h2>
+          <ol className="space-y-7">
+            <Step n={1} title="Name your shortcut">
+              <p>Open <strong>Shortcuts</strong>, tap <strong>+</strong> and rename the new shortcut.</p>
+              <CopyField key={to} label="shortcut name" value={shortcutName} />
+            </Step>
+            <Step n={2} title="Add it to the share sheet">
+              <p>
+                In <strong>Details</strong>, turn on <strong>Show in Share Sheet</strong>. In the editor,
+                set the input to <strong>URLs</strong> from <strong>Share Sheet</strong>.
+              </p>
+              <p>
+                To run it with a copied link too, set <strong>If there’s no input</strong> to <strong>Get Clipboard</strong>.
+              </p>
+            </Step>
+            <Step n={3} title="Connect to Duet">
+              <p>Add <strong>Get Contents of URL</strong> and paste this in the URL field.</p>
+              <CopyField key={to} label="Duet URL" value={endpoint} />
+              <p>Tap right after <code>url=</code> and insert the <strong>Shortcut Input</strong> variable.</p>
+            </Step>
+            <Step n={4} title="Check the link before sharing">
+              <p>Add <strong>If</strong>. Choose <strong>Contents of URL</strong> and <strong>contains</strong>, then paste this domain.</p>
+              <CopyField key={to} label="music app domain" value={target.host} />
+              <p>
+                Add <strong>Share</strong> inside the If block and <strong>Show Alert</strong> under Otherwise.
+                Give both actions the <strong>Contents of URL</strong> variable.
+              </p>
+              <div className="space-y-1 border-l-2 border-[#ffc9c6] pl-3 text-sm">
+                <div><strong>If</strong> Contents of URL contains {target.host}</div>
+                <div className="pl-4"><strong>Share</strong> Contents of URL</div>
+                <div><strong>Otherwise</strong></div>
+                <div className="pl-4"><strong>Show Alert</strong> Contents of URL</div>
+                <div><strong>End If</strong></div>
+              </div>
+            </Step>
+            <Step n={5} title="Try it with a song">
+              <p>
+                In {SERVICES[from === to ? other(to) : from].name}, tap <strong>Share</strong> on a song, choose <strong>{shortcutName}</strong> and pick a recipient.
+              </p>
+              <p>Use <strong>Edit Actions</strong> in the share sheet to move the shortcut to the top.</p>
+            </Step>
           </ol>
-          <p className="text-neutral-500">
-            Tip: in the share sheet, <strong>Edit Actions</strong> lets you move it to the top.
-          </p>
-        </Step>
-      </section>
 
-      <section className="flex flex-col gap-2 rounded-2xl border border-neutral-200 p-5 text-sm dark:border-neutral-800">
-        <h2 className="font-semibold">Save the next person the setup</h2>
-        <p className="text-neutral-500">
-          Once it works, long-press the Shortcut → <strong>Share</strong> →{" "}
-          <strong>Copy iCloud Link</strong>, and send it to whoever runs this Duet. Set it as{" "}
-          <code className="text-xs">SHORTCUT_LINK_{to.toUpperCase()}</code> and this page gets a
-          one-tap <strong>Add Shortcut</strong> button.
-        </p>
-      </section>
+          <details className="mt-8 border-t border-foreground/15 pt-3 text-sm leading-relaxed">
+            <summary className="cursor-pointer py-3 font-semibold">Share your finished shortcut</summary>
+            <p>
+              Open the shortcut in the editor and choose <strong>Share → Copy iCloud Link</strong>.
+              Send the link to a friend. If you host Duet, set <code className="break-all">SHORTCUT_LINK_{to.toUpperCase()}</code> to
+              that link and redeploy to add an install button here.
+            </p>
+          </details>
+        </section>
+      </div>
     </main>
   );
 }
 
-/* ---------- pieces ---------- */
-
-function Step({ n, title, last, children }: { n: number; title: string; last?: boolean; children: ReactNode }) {
+function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[2rem_1fr] gap-x-3">
-      <div className="flex flex-col items-center">
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-foreground text-sm font-semibold text-background">
-          {n}
-        </span>
-        {!last && <span className="mt-2 w-px flex-1 bg-neutral-200 dark:bg-neutral-800" />}
-      </div>
-      <div className="flex flex-col gap-3 pb-2 text-[15px] leading-relaxed">
-        <h3 className="pt-1 font-semibold">{title}</h3>
+    <li className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3">
+      <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-full bg-[#ffc9c6] text-sm font-bold text-black">{n}</span>
+      <div className="space-y-2.5 text-[15px] leading-relaxed text-neutral-700 dark:text-neutral-300">
+        <h3 className="text-lg leading-8 font-bold tracking-tight text-foreground">{title}</h3>
         {children}
       </div>
-    </div>
+    </li>
   );
 }
 
-const TONES = {
-  slate: "bg-neutral-500",
-  blue: "bg-sky-500",
-  orange: "bg-amber-500",
-  indigo: "bg-indigo-500",
-  red: "bg-rose-500",
-} as const;
+function CopyField({ label, value }: { label: string; value: string }) {
+  const [status, setStatus] = useState<"idle" | "copied" | "manual">("idle");
 
-/** A block styled after a Shortcuts editor action. */
-function Action({
-  tone,
-  icon,
-  indent,
-  children,
-}: {
-  tone: keyof typeof TONES;
-  icon: keyof typeof ICONS;
-  indent?: boolean;
-  children: ReactNode;
-}) {
+  useEffect(() => {
+    if (status !== "copied") return;
+    const timer = window.setTimeout(() => setStatus("idle"), 1800);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setStatus("copied");
+    } catch {
+      setStatus("manual");
+    }
+  }
+
   return (
-    <div
-      className={`flex items-start gap-3 rounded-xl bg-neutral-100 p-3 text-sm dark:bg-neutral-900 ${indent ? "ml-6" : ""}`}
-    >
-      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white ${TONES[tone]}`}>
-        {ICONS[icon]}
-      </span>
-      <div className="min-w-0 flex-1 pt-1 leading-6">{children}</div>
-    </div>
-  );
-}
-
-function Sub({ children }: { children: ReactNode }) {
-  return <div className="mt-1 text-neutral-500">{children}</div>;
-}
-
-/** A variable chip, like the blue tokens in Shortcuts. */
-function Token({ children }: { children: ReactNode }) {
-  return (
-    <span className="mx-0.5 inline-flex items-center rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[13px] font-medium leading-none text-sky-700 dark:text-sky-300">
-      {children}
-    </span>
-  );
-}
-
-function CopyField({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="flex items-stretch overflow-hidden rounded-xl border border-neutral-300 dark:border-neutral-700">
-      <code className="min-w-0 flex-1 break-all px-3 py-2.5 text-[13px] leading-5">{value}</code>
-      <button
-        onClick={async () => {
-          await navigator.clipboard.writeText(value);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        }}
-        className="shrink-0 border-l border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-900"
-      >
-        {copied ? "Copied" : "Copy"}
-      </button>
-    </div>
-  );
-}
-
-function Callout({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-      {children}
-    </div>
-  );
-}
-
-/** A mini share-sheet row showing where the Shortcut will appear. */
-function ShareSheetPreview({ name }: { name: string }) {
-  return (
-    <div aria-hidden className="mb-2 flex flex-col gap-1.5 rounded-2xl bg-neutral-100 p-2 dark:bg-neutral-900">
-      <div className="rounded-xl bg-background px-3 py-2.5 text-sm text-neutral-400">Copy</div>
-      <div className="flex items-center justify-between rounded-xl bg-background px-3 py-2.5 text-sm font-medium ring-2 ring-sky-500">
-        {name}
-        <span className="flex h-6 w-6 items-center justify-center rounded-md bg-gradient-to-br from-emerald-400 to-rose-400 text-white">
-          {ICONS.share}
-        </span>
+    <div className="text-foreground">
+      <div className="flex items-center gap-2 rounded-xl border border-foreground/15 bg-white py-1 pr-1 pl-3 dark:bg-neutral-900">
+        <code className="min-w-0 flex-1 text-[13px] leading-5 break-all select-all">{value}</code>
+        <button
+          type="button"
+          onClick={copy}
+          aria-label={`Copy ${label}`}
+          className="min-h-11 min-w-20 shrink-0 cursor-pointer rounded-lg bg-foreground px-3 text-sm font-semibold text-background hover:opacity-80"
+        >
+          {status === "copied" ? "Copied" : "Copy"}
+        </button>
       </div>
-      <div className="rounded-xl bg-background px-3 py-2.5 text-sm text-neutral-400">Add to Playlist</div>
+      <p role="status" className="text-sm">
+        {status === "copied" && <span className="sr-only">Copied {label}</span>}
+        {status === "manual" && "Select the text above and copy it manually."}
+      </p>
     </div>
   );
 }
-
-const svg = (d: ReactNode) => (
-  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    {d}
-  </svg>
-);
-
-const ICONS = {
-  share: svg(
-    <>
-      <path d="M12 3v12" />
-      <path d="M8 7l4-4 4 4" />
-      <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
-    </>,
-  ),
-  globe: svg(
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-    </>,
-  ),
-  branch: svg(
-    <>
-      <circle cx="6" cy="6" r="2" />
-      <circle cx="6" cy="18" r="2" />
-      <circle cx="18" cy="8" r="2" />
-      <path d="M6 8v8M18 10c0 4-6 3-11.5 6" />
-    </>,
-  ),
-  alert: svg(
-    <>
-      <path d="M12 9v4M12 17h.01" />
-      <path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-    </>,
-  ),
-} as const;

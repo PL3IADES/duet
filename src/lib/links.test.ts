@@ -66,3 +66,29 @@ test("reads a raw, unencoded url= as the last parameter", () => {
   assert.equal(trailingUrlParam("?to=spotify"), null);
   assert.equal(trailingUrlParam("?url="), null);
 });
+
+test("accepts storefront-free song links, old Apple shares and Spotify URIs", () => {
+  assert.deepEqual(parseLink("https://music.apple.com/song/123"), {
+    service: "apple", id: "123", country: "us",
+  });
+  assert.deepEqual(parseLink("https://itunes.apple.com/de/album/name/id123?i=456"), {
+    service: "apple", id: "456", country: "de",
+  });
+  const uri = "spotify:track:4cOdK2wGLETKBW3PvgPWqT";
+  assert.equal(findLink("A track (" + uri + ")."), uri);
+  assert.equal(parseLink(uri)?.service, "spotify");
+  assert.equal(findLink("Try (https://youtu.be/dQw4w9WgXcQ)."), "https://youtu.be/dQw4w9WgXcQ");
+});
+
+test("rejects misleading routes, credentials, ports and lookalike hosts", () => {
+  for (const url of [
+    "https://music.apple.com/us/artist/name/123?i=456",
+    "https://music.apple.com/us/album/name/123",
+    "https://music.apple.com.evil.example/us/song/123",
+    "https://name@spotify.link/AbC123",
+    "https://spotify.link:444/AbC123",
+    "https://spotify.link/abc/extra",
+    "https://open.spotify.com:8888/track/4cOdK2wGLETKBW3PvgPWqT",
+    "https://music.youtube.com/watch?v=dQw4w9WgXcQ" + "0".repeat(4100),
+  ]) assert.equal(findLink(url), null, url);
+});
